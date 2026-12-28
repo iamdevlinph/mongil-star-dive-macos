@@ -15,3 +15,25 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/test.sh
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify probe and settings
+        run: bash scripts/test.sh
+      - name: Compile the native launcher
+        run: bash scripts/build.sh
+      - name: Build and check local test disk image
+        run: |
+          bash scripts/image.sh preview
+          bash scripts/smoke.sh "dist/Mongil-Launcher-$(cat VERSION)-local-test.dmg"
+      - name: Store ad hoc test image
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Mongil-Launcher-arm64-local-test
+          path: dist/*-local-test.dmg
+          if-no-files-found: error
+          retention-days: 7

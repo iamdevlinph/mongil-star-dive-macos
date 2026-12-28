@@ -1,0 +1,47 @@
+#!/bin/bash
+# Builds only the thin, native companion app. No game or third-party installer in the bundle.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $(uname -s) == Darwin ]] || { echo 'Use macOS with Xcode command line tools.' >&2; exit 1; }
+version=$(cat VERSION)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+grep -Fq "my \$version = '$version';" Resources/Launcher.pl
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+app="$work/Mongil Launcher.app"
+c="$app/Contents"
+mkdir -p "$c/MacOS" "$c/Resources" "$work/Icon.iconset" dist
+cat > "$c/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>ph.devlin.MongilLauncher</string>
+<key>CFBundleName</key><string>Mongil Launcher</string>
+<key>CFBundleDisplayName</key><string>Mongil Launcher</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleExecutable</key><string>MongilLauncher</string>
+<key>CFBundleVersion</key><string>$version</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleIconFile</key><string>Icon</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Import your selected v0.1.2 installation or read a selected runtime archive.</string>
+</dict></plist>
+PLIST
+plutil -lint "$c/Info.plist"
+xcrun swift scripts/icon.swift "$work/Icon.iconset"
+iconutil --convert icns "$work/Icon.iconset" -o "$c/Resources/Icon.icns"
+cp Resources/Launcher.pl Resources/MongilStorage.pm "$c/Resources/"
+/usr/bin/base64 -D -i Probe/GraphicsCheck.b64 -o "$c/Resources/GraphicsCheck.exe"
+echo "02c3e40c6a94189b2639f66cc5cefc12f3c9974bea55f32c10cb8a6e44509ffd  $c/Resources/GraphicsCheck.exe" | shasum -a 256 -c -
+xcrun swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos15.0 Sources/*.swift -o "$c/MacOS/MongilLauncher"
+codesign --force --sign - --options runtime "$app"
+codesign --verify --strict --verbose=2 "$app"
+out='dist/Mongil Launcher.app'
+if [[ -e "$out" ]]; then
+    [[ -d "$out" && ! -L "$out" && $(plutil -extract CFBundleIdentifier raw "$out/Contents/Info.plist") == ph.devlin.MongilLauncher ]] || exit 1
+    mv "$out" "$work/old.app"
+fi
+mv "$app" "$out"
+echo "Built $out (local ad hoc signature)"
