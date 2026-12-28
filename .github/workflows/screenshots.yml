@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/screenshots.yml'
       - 'Tests/Capture.swift.txt'
+      - 'Tests/LiveFeed.swift'
+      - 'Sources/PrivateRelease.swift'
 permissions:
   contents: write
 jobs:
