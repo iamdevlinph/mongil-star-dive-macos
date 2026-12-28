@@ -6,8 +6,8 @@ A local test image, a locally signed image and a signed GitHub release all use t
 
 | Goal | From the repository root | Result |
 | --- | --- | --- |
-| Test on this Mac | `bash scripts/local.sh` or double-click Build Local.command | `dist/Mongil-Launcher-0.2.0-local-test.dmg` with an ad hoc signature |
-| Sign on this Mac | Set up the Keychain profile below, then `NOTARY_PROFILE=mongil-notary bash scripts/local.sh signed` | `dist/Mongil-Launcher-0.2.0.dmg` and `dist/SHA256SUMS` |
+| Test on this Mac | `bash scripts/local.sh` or double-click Build Local.command | `dist/Mongil-Launcher-0.2.1-local-test.dmg` with an ad hoc signature |
+| Sign on this Mac | Set up the Keychain profile below, then `NOTARY_PROFILE=mongil-notary bash scripts/local.sh signed` | `dist/Mongil-Launcher-0.2.1.dmg` and `dist/SHA256SUMS` |
 | Release to the private repo | Configure secrets, then start the [signed workflow](https://github.com/iamdevlinph/mongil-star-dive-macos/actions/workflows/release.yml) | A private release with the verified DMG and SHA256SUMS |
 
 ## Requirements for Apple signing
@@ -58,15 +58,15 @@ gh workflow run release.yml -R iamdevlinph/mongil-star-dive-macos --ref main
 gh run list -R iamdevlinph/mongil-star-dive-macos --workflow release.yml --event workflow_dispatch --limit 1
 ```
 
-Alternatively choose **Actions → Signed private DMG → Run workflow → main**. The release process also recognizes exact main-branch commit subjects `Release v0.2.0` and `Retry release v0.2.0` matched to VERSION. Use one trigger. Ordinary pushes and pull requests do not sign or publish.
+Alternatively choose **Actions → Signed private DMG → Run workflow → main**. The release process also recognizes exact main-branch commit subjects `Release v0.2.1` and `Retry release v0.2.1` matched to VERSION. Use one trigger. Ordinary pushes and pull requests do not sign or publish.
 
 5. Check the run and the versioned asset. For a separate integrity check, download both files into an empty folder and run the following.
 
 ```bash
 shasum -a 256 -c SHA256SUMS
-codesign --verify --strict --verbose=2 Mongil-Launcher-0.2.0.dmg
-xcrun stapler validate Mongil-Launcher-0.2.0.dmg
-spctl --assess --type open --context context:primary-signature --verbose=4 Mongil-Launcher-0.2.0.dmg
+codesign --verify --strict --verbose=2 Mongil-Launcher-0.2.1.dmg
+xcrun stapler validate Mongil-Launcher-0.2.1.dmg
+spctl --assess --type open --context context:primary-signature --verbose=4 Mongil-Launcher-0.2.1.dmg
 ```
 
 ## Sign locally instead
@@ -91,9 +91,9 @@ New Apple submissions can take time. If a job times out, check the notarization 
 
 ## Boundaries and release checklist
 
-- Verify live import, login, patching, one battle, quit and second launch on the reference Mac. Separately verify a fresh setup on a clean test account and remove that test installation.
+- On a clean test account, verify installation, login, patching, one battle, quitting, a second launch and uninstall.
 - Verify the new app from a downloaded, quarantined copy on a second Mac. Keep macOS security protections intact. Stop on publisher or security warnings.
-- A release signature applies independently of any locally imported or later downloaded runtime. Reassess the source, licensing, code signatures, notarization and publisher requirements before bundling or making the project public.
+- The release signature covers the launcher and DMG. The runtime is downloaded separately. Reassess the source, licensing, code signatures, notarization and publisher requirements before bundling or making the project public.
 - Keep the repository private for this build. There is no embedded GitHub token, automatic update feed, or account sharing. Users with private repository access can retrieve releases through their own browser session.
 
 Further reading includes [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), [custom notarization workflows](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow), [GitHub Actions secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets?tool=cli) and [GitHub CLI releases](https://cli.github.com/manual/gh_release_create).

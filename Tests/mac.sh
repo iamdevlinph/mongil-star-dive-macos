@@ -8,7 +8,7 @@ trap 'rm -rf "$work"' EXIT
 home="$work/Disposable Account"
 data="$home/Library/Application Support/Mongil Launcher"
 mkdir -p "$data/Bottle" "$data/Engine-1936ca18/bin"
-printf 'Mongil Mac Test / Phase 1 / 1936ca18\n' > "$data/.mongil-mac-test"
+printf 'ph.devlin.MongilLauncher / 1\n' > "$data/.mongil-launcher"
 touch "$data/session.lock" "$data/Bottle/system.reg" "$data/Engine-1936ca18/bin/wine"
 controller='dist/Mongil Launcher.app/Contents/Resources/Launcher.pl'
 HOME="$home" /usr/bin/perl "$controller" --status > "$work/state.json"

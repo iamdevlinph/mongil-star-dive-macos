@@ -16,6 +16,7 @@ final class Controller: ObservableObject {
     static let project = "https://github.com/iamdevlinph/mongil-star-dive-macos"
     static let releases = URL(string: project + "/releases")!
     static let engineURL = URL(string: "https://github.com/Radikahn/brokeMyArm/releases/tag/engine-wine-12.0-rc3-dxmt-0.81-1936ca18")!
+    static let engineArchive = URL(string: "https://github.com/Radikahn/brokeMyArm/releases/download/engine-wine-12.0-rc3-dxmt-0.81-1936ca18/local-wine-12.0-rc3-dxmt-0.81-1936ca18.tar.xz")!
     static let data = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Mongil Launcher", isDirectory: true)
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -54,7 +55,6 @@ final class Controller: ObservableObject {
         issue = nil
         log = []
         switch command {
-        case "--import": activity = "Checking your existing installation"
         case "--trash-data": activity = "Checking for open Wine sessions"
         default: activity = "Preparing your Mac"
         }
@@ -68,7 +68,6 @@ final class Controller: ObservableObject {
                 self.activity = "Action stopped"
             } else {
                 switch command {
-                case "--import": self.activity = "Import complete. You can open Netmarble."
                 case "--check-only": self.activity = "DirectX 11 graphics check passed."
                 case "--trash-data":
                     self.activity = "Installation moved to Trash."
@@ -141,29 +140,11 @@ final class Controller: ObservableObject {
         }
     }
 
-    func importKit() {
-        let panel = NSOpenPanel()
-        panel.title = "Choose your v0.1.2 installation"
-        panel.message = "Select the extracted Mongil-Mac-v0.1.2 folder containing Support and Mongil Data."
-        panel.prompt = "Review Move"
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        guard panel.runModal() == .OK, let source = panel.url else { return }
-        let from = source.lastPathComponent == "Mongil Data" ? source : source.appendingPathComponent("Mongil Data")
-        let alert = NSAlert()
-        alert.messageText = "Move this installation into Mongil Launcher?"
-        alert.informativeText = "Quit Netmarble, the game and the old test first. Only select your own trusted v0.1.2 installation. It contains executable code.\n\nFrom\n\(from.path)\n\nTo\n\(Self.data.path)\n\nThis moves the existing files. Stop using the old .command scripts after the move."
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Move Installation")
-        if alert.runModal() == .alertSecondButtonReturn { start("--import", path: source) }
-    }
-
     func chooseRuntime() {
         let panel = NSOpenPanel()
         panel.title = "Choose the Wine + DXMT archive"
-        panel.message = "Select the original .tar.xz file for build 1936ca18. The archive will be verified before extraction."
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.message = "Select local-wine-12.0-rc3-dxmt-0.81-1936ca18.tar.xz. Keep the file compressed."
         panel.prompt = "Verify and Install"
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
