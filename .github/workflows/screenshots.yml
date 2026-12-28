@@ -40,7 +40,16 @@ jobs:
           "$RUNNER_TEMP/test-models"
           ditto -c -k --keepParent "dist/Mongil Launcher.app" "dist/Mongil-Launcher-$version.zip"
           bash scripts/sign-updates.sh
+          xcrun swift Tests/VerifyArchive.swift dist/appcast.xml "dist/Mongil-Launcher-$version.zip"
+          if xcrun swift Tests/VerifyArchive.swift dist/appcast.xml VERSION; then exit 1; fi
           bash Tests/live-feed.sh staged
+          bash scripts/image.sh preview
+          mkdir "$RUNNER_TEMP/zipped"
+          ditto -x -k "dist/Mongil-Launcher-$version.zip" "$RUNNER_TEMP/zipped"
+          for flag in SURequireSignedFeed SURequireFeedBundleIdentifier SUVerifyUpdateBeforeExtraction; do
+            [[ $(plutil -extract "$flag" raw "dist/Mongil Launcher.app/Contents/Info.plist") == true ]]
+          done
+          bash scripts/smoke.sh "dist/Mongil-Launcher-$version-local-test.dmg" preview "$RUNNER_TEMP/zipped/Mongil Launcher.app"
       - name: Save just the PNGs on this branch
         shell: bash
         run: |
@@ -53,10 +62,3 @@ jobs:
             git push origin HEAD:refs/heads/screenshots
           fi
 
-  preflight:
-    runs-on: ubuntu-24.04
-    environment: ${{ !github.event.repository.private && 'macos-release' || '' }}
-    permissions:
-      contents: read
-    steps:
-      - run: echo "Runner accepted the visibility-aware environment."

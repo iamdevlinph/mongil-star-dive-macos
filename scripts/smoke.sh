@@ -16,6 +16,10 @@ hdiutil attach -readonly -nobrowse -mountpoint "$work/mount" "$image"
 app="$work/mount/Mongil Launcher.app"
 [[ -d "$app" && $(readlink "$work/mount/Applications") == /Applications ]]
 codesign --verify --strict --deep --verbose=2 "$app"
+if [[ -n "${3:-}" ]]; then
+    # The signed ZIP and mounted volume must contain the same application.
+    diff -qr "$3/Contents" "$app/Contents"
+fi
 lipo "$app/Contents/MacOS/MongilLauncher" -verify_arch arm64
 r="$app/Contents/Resources"
 HOME="$work/home" /usr/bin/perl "$r/Launcher.pl" --status > "$work/state.json"
