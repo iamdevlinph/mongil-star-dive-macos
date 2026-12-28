@@ -1,0 +1,42 @@
+
+// Used only in a disposable build on the screenshots branch. No Wine processes,
+// authentication or real user files are needed to show these three states.
+extension Controller {
+    func captureGallery() {
+        guard let dir = ProcessInfo.processInfo.environment["GALLERY_PATH"] else { exit(1) }
+        let out = URL(fileURLWithPath: dir)
+        let states = ["first-launch", "installed", "session"]
+        install = Installation(state: "empty", free: 79)
+        NSApp.activate(ignoringOtherApps: true)
+        for (index, name) in states.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.1 + Double(index)*1.2) { [self] in
+                guard let window = NSApp.windows.first(where: {
+                    $0.isVisible && $0.frame.width > 760 && $0.frame.height > 460 &&
+                    $0.contentView != nil && $0.title == "Mongil Launcher"
+                }), let content = window.contentView else {
+                    print("Missing main window")
+                    exit(2)
+                }
+                window.displayIfNeeded()
+                let root = content.superview ?? content
+                let bounds = root.bounds
+                guard let rep = root.bitmapImageRepForCachingDisplay(in: bounds) else { exit(3) }
+                root.cacheDisplay(in: bounds, to: rep)
+                guard let image = rep.representation(using: .png, properties: [:]) else { exit(4) }
+                do {
+                    try image.write(to: out.appendingPathComponent(name + ".png"))
+                } catch { exit(5) }
+                print("Saved \(name) • \(rep.pixelsWide) x \(rep.pixelsHigh)")
+                if index == 0 {
+                    install = Installation(state: "game", engine: 1, report: 1, free: 79)
+                } else if index == 1 {
+                    busy = true
+                    stage = 6
+                    activity = "Netmarble session"
+                } else {
+                    exit(0)
+                }
+            }
+        }
+    }
+}
