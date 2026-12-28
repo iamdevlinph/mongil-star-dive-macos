@@ -59,7 +59,7 @@ struct PrivateRelease {
         return try PrivateRelease(metadata: data)
     }
 
-    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    fileprivate final class NoRedirects: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
             completionHandler(nil)
@@ -67,9 +67,9 @@ struct PrivateRelease {
     }
 }
 
-// Sparkle sets Accept to application/rss+xml for appcasts. GitHub's release
-// API returns JSON for that header. Hand Sparkle the exact signed bytes we
-// fetched with the private asset media type. Keep authorization off the feed.
+// Sparkle sets its own RSS Accept header. GitHub's API would return JSON,
+// so resolve the private asset's short-lived HTTPS redirect first. Never
+// include the token in that URL, Sparkle's shared headers or user defaults.
 final class SignedFeed {
     let release: PrivateRelease
     let url: URL
@@ -78,21 +78,21 @@ final class SignedFeed {
     init(token: String) async throws {
         self.token = token
         let current = try await PrivateRelease.latest(token: token)
-        let session = URLSession(configuration: .ephemeral)
+        let session = URLSession(configuration: .ephemeral, delegate: PrivateRelease.NoRedirects(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url: current.feed, timeoutInterval: 20)
         request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        let (data, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 2_000_000,
-              data.prefix(4096).range(of: Data("<rss".utf8)) != nil else { throw URLError(.cannotParseResponse) }
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Mongil-\(UUID().uuidString).xml")
-        try data.write(to: file, options: .withoutOverwriting)
-        url = file
+        let (_, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 302,
+              let destination = http.value(forHTTPHeaderField: "Location"),
+              let link = URL(string: destination), link.scheme == "https",
+              let host = link.host?.lowercased(), ["release-assets.githubusercontent.com", "objects.githubusercontent.com"].contains(host),
+              link.user == nil, link.password == nil, link.port == nil || link.port == 443
+        else { throw URLError(.badServerResponse) }
+        url = link
         release = current
     }
 
     func prepare(_ request: NSMutableURLRequest) { release.prepare(request, token: token) }
-
-    deinit { try? FileManager.default.removeItem(at: url) }
 }

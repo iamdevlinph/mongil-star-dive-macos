@@ -22,6 +22,7 @@ final class Probe: NSObject, SPUUpdaterDelegate {
         do {
             let token = ProcessInfo.processInfo.environment["GH_TOKEN"]!
             current = try await SignedFeed(token: token)
+            print("Resolved private release asset on GitHub CDN.")
             let updater = controller.updater
             try updater.start()
             guard updater.canCheckForUpdates else { exit(3) }
@@ -52,6 +53,13 @@ final class Probe: NSObject, SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
-        if result == nil { print("No valid Sparkle update found", (error as NSError?)?.code ?? 0); exit(9) }
+        if result == nil {
+            var cause = error as NSError?
+            while let problem = cause {
+                print("Sparkle check failed", problem.domain, problem.code)
+                cause = problem.userInfo[NSUnderlyingErrorKey] as? NSError
+            }
+            exit(9)
+        }
     }
 }
