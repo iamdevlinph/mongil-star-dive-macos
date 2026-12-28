@@ -1,0 +1,32 @@
+# Builds and per-machine state
+.DS_Store
+.build/
+dist/
+*.app/
+*.dmg
+*.zip
+*.xcuserstate
+xcuserdata/
+__pycache__/
+# Local installations, reports and user captures
+Mongil Data/
+Bottle/
+WineHome/
+ShaderCache/
+Engine-*/
+*.log
+*-Report.txt
+*.exe
+*.dll
+*.reg
+# Signing and local credentials
+*.keychain*
+*.p12
+*.pfx
+*.pem
+*.key
+*.p8
+*.cer
+*.mobileprovision
+.env
+.env.*
