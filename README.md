@@ -2,6 +2,11 @@
 
 An unofficial, experimental Mac launcher for **MONGIL: STAR DIVE** on Apple silicon. One click prepares a dedicated Wine installation and opens the official Netmarble Launcher. You sign in, download the game, install patches and play there.
 
+> [!WARNING]
+> **Netmarble does not officially support MONGIL: STAR DIVE on macOS.** Use this launcher and any third-party tools, including Wine and DXMT, **at your own risk**.
+>
+> Netmarble may restrict your account if it considers a tool unauthorized. Review Netmarble's [Terms of Service](https://help.netmarble.com/en/terms/terms_of_service_en) and [Launcher License Agreement](https://help.netmarble.com/en/terms/eula_nlauncher_en) before playing.
+
 [Download the latest signed DMG](https://github.com/iamdevlinph/mongil-star-dive-macos/releases/latest) · [Requirements](#requirements) · [Downloads and trust](#runtime-and-downloads) · [Uninstall](#storage-and-uninstall) · [Troubleshooting](#troubleshooting) · [Build and release](docs/RELEASE.md)
 
 > **Before setup**
@@ -16,7 +21,7 @@ An unofficial, experimental Mac launcher for **MONGIL: STAR DIVE** on Apple sili
 - At least 50 GB of free space plus room for patches, an internet connection and access to the official [PC client](https://stardive.netmarble.com/en/pcplay).
 - No separate Wine install, Windows VM, Homebrew, GitHub account or developer tools are needed to use a published build.
 
-Netmarble does not provide this project. Compatibility can change with any game, launcher or macOS update. Review the [publisher's terms](https://help.netmarble.com/en/terms/terms_of_service_pc_en) before playing. This project cannot guarantee account safety or access to the game.
+Netmarble does not provide this project. Compatibility can change with any game, launcher or macOS update. See also Netmarble's [PC terms](https://help.netmarble.com/en/terms/terms_of_service_pc_en).
 
 ## Install and play
 
