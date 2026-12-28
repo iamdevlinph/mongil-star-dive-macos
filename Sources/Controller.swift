@@ -15,8 +15,6 @@ final class Controller: ObservableObject {
     static let shared = Controller()
     static let project = "https://github.com/iamdevlinph/mongil-star-dive-macos"
     static let releases = URL(string: project + "/releases")!
-    static let engineURL = URL(string: "https://github.com/Radikahn/brokeMyArm/releases/tag/engine-wine-12.0-rc3-dxmt-0.81-1936ca18")!
-    static let engineArchive = URL(string: "https://github.com/Radikahn/brokeMyArm/releases/download/engine-wine-12.0-rc3-dxmt-0.81-1936ca18/local-wine-12.0-rc3-dxmt-0.81-1936ca18.tar.xz")!
     static let data = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Mongil Launcher", isDirectory: true)
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -28,9 +26,9 @@ final class Controller: ObservableObject {
     @Published private(set) var log: [String] = []
     @Published private(set) var issue: String?
     @Published var showDetails = false
-    @Published var showSetup = false
-    private var scanning = false
-    var blocked: Bool { busy || scanning || install.state == "loading" }
+    @Published private(set) var downloads: [SetupDownload] = []
+    @Published private var scanning = false
+    var blocked: Bool { busy || scanning || install.state == "loading" || LauncherUpdates.shared.presenting }
 
     func refresh() {
         guard !busy, !scanning else { return }
@@ -48,18 +46,18 @@ final class Controller: ObservableObject {
         }
     }
 
-    func start(_ command: String, path: URL? = nil, removeApp: Bool = false) {
+    func start(_ command: String, removeApp: Bool = false) {
         guard !blocked else { return }
         busy = true
         stage = 0
         issue = nil
         log = []
+        downloads = ["--setup", "--retry-setup"].contains(command) ? SetupDownload.all : []
         switch command {
         case "--trash-data": activity = "Checking for open Wine sessions"
         default: activity = "Preparing your Mac"
         }
-        let arguments = [command] + (path.map { [$0.path] } ?? [])
-        run(arguments) { [weak self] code, text in
+        run([command]) { [weak self] code, text in
             guard let self else { return }
             self.busy = false
             self.stage = 0
@@ -88,6 +86,12 @@ final class Controller: ObservableObject {
     private func receive(_ line: String) {
         let message = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty else { return }
+        if message.hasPrefix("@download\t") {
+            guard let item = SetupDownload(event: message),
+                  let index = downloads.firstIndex(where: { $0.id == item.id }) else { return }
+            downloads[index] = item
+            return
+        }
         log.append(message)
         if message.hasPrefix("["), let step = Int(message.dropFirst().prefix(1)), (1...6).contains(step) {
             stage = step
@@ -138,19 +142,6 @@ final class Controller: ObservableObject {
             let output = String(decoding: bytes, as: UTF8.self)
             DispatchQueue.main.async { completion(code, output) }
         }
-    }
-
-    func chooseRuntime() {
-        let panel = NSOpenPanel()
-        panel.title = "Choose the Wine + DXMT archive"
-        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        panel.message = "Select local-wine-12.0-rc3-dxmt-0.81-1936ca18.tar.xz. Keep the file compressed."
-        panel.prompt = "Verify and Install"
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let file = panel.url else { return }
-        showSetup = false
-        start("--setup", path: file)
     }
 
     func retry() {

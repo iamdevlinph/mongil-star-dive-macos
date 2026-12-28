@@ -17,9 +17,8 @@ use Encode qw(decode encode FB_CROAK);
 my $storage = dirname(abs_path(__FILE__)).'/MongilStorage.pm';
 require $storage;
 MongilStorage->import(qw(present owned_dir owned_file identity small_file lock_test check_idle));
-my $version = '0.2.1';
+my $version = '0.3.0';
 my $action;
-my $archive;
 my $probe_hash = '02c3e40c6a94189b2639f66cc5cefc12f3c9974bea55f32c10cb8a6e44509ffd';
 my $publisher = 'https://apis.netmarble.com/cpplauncher/view/launcher/download';
 my $official = 'https://stardive.netmarble.com/en/pcplay';
@@ -240,8 +239,8 @@ sub read_state {
     my %result = (state=>'empty', engine=>0, report=>0, free=>disk_free());
     if (present($base)) {
         acquire();
-        $result{state} = find_launcher() ? (game_dirs() ? 'game' : 'launcher') : 'partial';
         $result{engine} = complete_engine($engine) ? 1 : 0;
+        $result{state} = $result{engine} && find_launcher() ? (game_dirs() ? 'game' : 'launcher') : 'partial';
         $result{report} = owned_file("$base/Mongil-Report.txt") ? 1 : 0;
     }
     print encode_json(\%result), "\n";
@@ -260,26 +259,19 @@ sub trash_data {
 }
 
 sub prepare {
-    if ($archive && !-d $engine) {
-        fail('Choose the exact Wine + DXMT archive from the runtime release.')
-            unless owned_file($archive) && -s $archive <= 700_000_000;
-        # Check before creating a fresh root, then recheck the staged copy before extraction.
-        info('Checking the selected Wine archive');
-        fail('Wrong or damaged runtime. Select the 1936ca18 archive.') unless digest($archive) eq $assets{wine}[3];
-    }
     if (present($base)) {
         acquire();
         check_idle($base);
     } else {
         fail('No installation found. Choose Start Setup to install Mongil.')
-            unless $action eq '--setup' && $archive;
+            unless $action eq '--setup';
         mkdir($base,0700) or fail('Could not create the private data folder.');
         sysopen($lock, "$base/session.lock", O_CREAT|O_EXCL|O_WRONLY|O_NOFOLLOW,0600)
             or fail('Cannot create the session lock.');
         flock($lock, LOCK_EX|LOCK_NB) or fail('Another launcher is running.');
         atomic("$base/.mongil-launcher",MongilStorage::marker_text());
     }
-    fail('Select the Wine archive to finish setup.') unless -d $engine || $archive;
+    fail('Use Finish Setup to install Wine and DXMT.') unless -d $engine || $action eq '--setup';
     fail('Netmarble is missing. Choose Finish setup.') if ($action eq '--open' || $basic_ui) && !find_launcher();
     set_roots();
     safe_dir($base,"$base/Temp");
@@ -334,23 +326,58 @@ sub preflight {
 sub netmarble_url {
     return $_[0] =~ m{\Ahttps://(?:[a-z0-9-]+\.)*netmarble\.com(?::443)?/[^\s\\]*\z}i;
 }
+# A bounded, machine-readable progress channel. Never pass URLs, headers or paths to Swift.
+my $transferring;
+sub transfer {
+    my ($id,$state,$bytes) = @_;
+    $transferring = $state =~ /^(?:downloading|checking|selecting)$/ ? $id : undef;
+    print join("\t",'@download',$id,$state,$bytes // 0),"\n";
+}
+sub fetch_with_progress {
+    my ($id,$dest,@cmd) = @_;
+    my $out = "$temp/transfer.txt";
+    $child = spawn($temp,$out,@cmd);
+    my ($last,$next) = (0,0);
+    while (1) {
+        my $rc = waitcode($child);
+        if (defined $rc) {
+            undef $child;
+            my $result = !$rc && owned_file($out) && -s $out < 16384 ? readfile($out) : '';
+            unlink $out;
+            $result =~ s/[\r\n]+$//;
+            return $result;
+        }
+        if (time >= $next) {
+            my $size = -s $dest // 0;
+            transfer($id,'downloading',$size) if $size != $last;
+            $last = $size;
+            $next = time + 0.4;
+        }
+        sleep 0.14;
+    }
+}
 sub download {
-    my ($url,$dest,$pinned) = @_;
+    my ($url,$dest,$id) = @_;
+    my $pinned = $id ne 'netmarble';
+    transfer($id,'downloading',0);
     my $max = $pinned ? 700_000_000 : 450_000_000;
     for my $hop (0..6) {
         return 'unrecognized publisher redirect' if !$pinned && !netmarble_url($url);
         unlink $dest if -f $dest;
         my @cmd = ("$system/curl",'-q','--proto','=https','--proto-redir','=https',
             '--connect-timeout','25','--max-time','1800','--retry','2','--speed-limit','512','--speed-time','60',
-            '--max-filesize',$max,'--fail','--show-error',($plain ? '--silent' : '--progress-bar'),
+            '--max-filesize',$max,'--fail','--silent',
             '--output',$dest,'--write-out',"%{http_code}\n%{redirect_url}",'--user-agent',
             'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) MongilLauncher/0.2');
         push @cmd, '--location','--max-redirs','7' if $pinned;
         push @cmd, '--url',$url;
-        my $reply = small_output(@cmd);
+        my $reply = fetch_with_progress($id,$dest,@cmd);
         my ($http,$next) = split /\n/,$reply,2;
         return 'network or server error' unless $http && $http =~ /^\d{3}$/;
-        return '' if $http eq '200' && -s $dest && -s $dest <= $max;
+        if ($http eq '200' && owned_file($dest) && -s $dest && -s $dest <= $max) {
+            transfer($id,'checking',-s $dest);
+            return '';
+        }
         return "HTTP $http" unless !$pinned && $http =~ /^(301|302|303|307|308)$/ && $next;
         $url = $next;
     }
@@ -360,18 +387,20 @@ sub pinned {
     my ($id) = @_;
     my ($name,$file,$url,$sha) = @{$assets{$id}};
     my $dst = "$cache/$file";
-    fail('Unexpected cache link.') if -l $dst;
+    fail('Unexpected cache file or link.') if present($dst) && !owned_file($dst);
     if (-f $dst && digest($dst) eq $sha) {
+        transfer($id,'cached',-s $dst);
         good("$name verified from cache");
         return $dst;
     }
     info("Downloading $name");
     my $part = "$temp/$file.part";
-    my $reason = download($url,$part,1);
+    my $reason = download($url,$part,$id);
     fail("$name download failed ($reason). Check your connection and try again.") if $reason;
     fail("$name checksum mismatch. The download was rejected.") unless digest($part) eq $sha;
     rename($part,$dst) or fail("Could not save $name.");
-    good("$name verified (SHA-256)");
+    transfer($id,'downloaded',-s $dst);
+    good("$name downloaded and verified (SHA-256)");
     return $dst;
 }
 sub file_copy {
@@ -399,18 +428,20 @@ sub complete_engine {
 sub runtime {
     stage(2,'Private Wine and Metal runtime');
     if (!-d $engine) {
-        fail('Choose the exact Wine + DXMT archive from the runtime release.') unless $archive && owned_file($archive) && -s $archive <= 700_000_000;
-        my $winefile = "$temp/runtime.tar.xz";
-        copy($archive,$winefile) or fail('Could not stage the selected runtime.');
-        fail('Wrong or damaged runtime. Select the 1936ca18 archive.') unless digest($winefile) eq $assets{wine}[3];
-        good('Runtime archive verified (SHA-256)');
+        fail('Use Finish Setup to install Wine and DXMT.') unless $action eq '--setup';
+        my $winefile = pinned('wine');
+        info('Unpacking Wine and DXMT');
         my $stage = safe_dir($temp,"$temp/engine");
         required('Unpacking Wine and DXMT',300,"$system/tar",'-xf',$winefile,'-C',$stage);
         my $dir="$stage/local-wine-12.0-rc3-dxmt-0.81-1936ca18";
         fail('Unexpected combined Wine and DXMT archive layout.') unless !-l $dir && complete_engine($dir);
         rename($dir,$engine) or fail('Cannot finish the runtime installation.');
         unlink $winefile;
-    } else { good('Reusing the existing Wine and DXMT installation') }
+    } else {
+        fail('The private Wine runtime is incomplete. Back up the data and see Help and Requirements.') unless complete_engine($engine);
+        transfer('wine','installed');
+        good('Reusing the existing Wine and DXMT installation');
+    }
     my $root = $engine;
     fail('The private Wine runtime is incomplete. Back up the data and see Help and Requirements.') unless complete_engine($root);
     $wine = "$root/bin/wine";
@@ -487,7 +518,7 @@ sub vc_support {
     stage(4,'Microsoft Visual C++ runtimes');
     for my $arch ('x86','x64') {
         my $name = $assets{$arch}[0];
-        if (vc_registered($arch)) { good("$name already registered"); next }
+        if (vc_registered($arch)) { transfer($arch,'installed'); good("$name already registered"); next }
         my $file = pinned($arch);
         my $dir = safe_dir($prefix,"$drive/MongilCheck");
         my $local = "$dir/VC_redist.$arch.exe";
@@ -664,6 +695,7 @@ sub get_installer {
         fail('Unexpected installer file or link. Nothing started.') unless owned_file($local);
         if ($last_setup_hash && is_installer($local) && digest($local) eq $last_setup_hash) {
             record("Publisher installer SHA-256 $last_setup_hash");
+            transfer('netmarble','cached',-s $local);
             good('Reusing the Netmarble installer. SHA-256 matches the previous download.');
             return $local;
         }
@@ -671,9 +703,12 @@ sub get_installer {
     }
     my $dst = "$temp/netmarble.exe";
     info('Downloading the current Windows installer from Netmarble over HTTPS');
-    my $reason = download($publisher,$dst,0);
+    my $reason = download($publisher,$dst,'netmarble');
+    my $source = 'downloaded';
     if ($reason || !is_installer($dst)) {
         caution('Automatic publisher download unavailable ('.($reason||'unexpected installer format').').');
+        transfer('netmarble','selecting');
+        $source = 'selected';
         $dst = interactive_download();
     }
     file_copy($dst,$local);
@@ -681,6 +716,7 @@ sub get_installer {
     my $hash = digest($local);
     record("Publisher installer SHA-256 $hash");
     atomic("$cache/Netmarble-Setup.sha256","$hash\n");
+    transfer('netmarble',$source,-s $local);
     good('Windows installer ready');
     return $local;
 }
@@ -712,7 +748,7 @@ sub session {
     info('Existing STARDIVE files found. Check them in Netmarble before downloading the game again.') if game_dirs();
     info('Netmarble may list several games. Choose MONGIL: STAR DIVE.') if $install;
     info('Retrying Setup even though a launcher file exists.') if $install && $exe;
-    if (!$install) { good('Using the installed Netmarble Launcher') }
+    if (!$install) { transfer('netmarble','installed'); good('Using the installed Netmarble Launcher') }
     else { $exe = get_installer() }
     stage(6,'Open Netmarble');
     info('Finish setup and select MONGIL: STAR DIVE in the official launcher.') if $install;
@@ -771,11 +807,10 @@ sub run {
     $plain = 1;
     $action = shift(@ARGV) // '';
     return 2 unless $action =~ /\A--(?:status|setup|open|check-only|retry-setup|basic-ui|trash-data)\z/;
-    return 2 if @ARGV > ($action eq '--setup' ? 1 : 0);
+    return 2 if @ARGV;
     $check_only = $action eq '--check-only';
     $basic_ui = $action eq '--basic-ui';
     $retry_setup = $action eq '--retry-setup';
-    $archive = $ARGV[0] if $action eq '--setup';
     $ENV{PATH} = $path;
     local $SIG{INT} = local $SIG{TERM} = local $SIG{HUP} = sub { fail('Interrupted. Run again to resume.') };
     my $ok = eval {
@@ -796,6 +831,7 @@ sub run {
     if (!$ok) {
         my $err = $@ || 'Unexpected error';
         stop_task($child) if $child;
+        transfer($transferring,'failed') if $transferring;
         my $reason = $err =~ /^STOP  ([^\r\n]+)/ ? $1 : 'Check the data folder, permissions and free space.';
         $reason = 'Quit Netmarble from its tray, close the game and try again.' if $err =~ /^Quit MONGIL/;
         $reason = 'Unexpected item at the top of the data folder. Move personal files out first.' if $err =~ /^Extra item/;

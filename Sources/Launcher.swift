@@ -5,21 +5,26 @@ import AppKit
 struct MongilLauncher: App {
     @NSApplicationDelegateAdaptor(LauncherDelegate.self) private var delegate
     @StateObject private var model = Controller.shared
+    @StateObject private var updates = LauncherUpdates.shared
 
     var body: some Scene {
         Window("Mongil Launcher", id: "launcher") {
-            LauncherWindow(model: model)
+            LauncherWindow(model: model, updates: updates)
                 .frame(width: 800, height: 504)
                 .preferredColorScheme(.dark)
                 .onAppear { model.refresh() }
+                .task { updates.checkOnLaunch() }
         }
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updates.check() }
+                    .disabled(model.blocked || updates.checking)
+            }
             CommandGroup(replacing: .help) {
                 Link("Setup and Troubleshooting", destination: URL(string: Controller.project + "#readme")!)
-                Link("Check for Updates…", destination: Controller.releases)
             }
         }
     }
@@ -47,21 +52,28 @@ private let secondaryText = Color(red: 0.69, green: 0.76, blue: 0.84)
 
 private struct LauncherWindow: View {
     @ObservedObject var model: Controller
+    @ObservedObject var updates: LauncherUpdates
     private var installation: Installation { model.install }
+    private var setup: Bool { !model.downloads.isEmpty && (model.busy || model.issue != nil) }
 
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .leading) {
                 Sky()
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("MONGIL").font(.system(size: 57, weight: .black, design: .rounded))
-                        .tracking(-2).foregroundStyle(.white)
-                    Text("STAR DIVE").tracking(7).font(.system(size: 20, weight: .bold, design: .rounded))
-                        .foregroundStyle(mint).padding(.top, -3).padding(.leading, 3)
-                    Text("Unofficial Mac launcher").font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(secondaryText).padding(.top, 16).padding(.leading, 3)
-                }.padding(.leading, 34).padding(.top, 21)
-            }.frame(height: 228).clipped()
+                if setup {
+                    Text("MONGIL").font(.system(size: 31, weight: .black, design: .rounded))
+                        .tracking(-1).padding(.leading, 36).padding(.top, 12)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("MONGIL").font(.system(size: 57, weight: .black, design: .rounded))
+                            .tracking(-2).foregroundStyle(.white)
+                        Text("STAR DIVE").tracking(7).font(.system(size: 20, weight: .bold, design: .rounded))
+                            .foregroundStyle(mint).padding(.top, -3).padding(.leading, 3)
+                        Text("Unofficial Mac launcher").font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(secondaryText).padding(.top, 16).padding(.leading, 3)
+                    }.padding(.leading, 34).padding(.top, 21)
+                }
+            }.frame(height: setup ? 104 : 228).clipped()
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 9) {
                     Circle().fill(model.issue != nil ? .orange : mint).frame(width: 8, height: 8)
@@ -74,6 +86,7 @@ private struct LauncherWindow: View {
                 }
                 Text(explanation).font(.system(size: 14)).foregroundStyle(secondaryText)
                     .lineSpacing(3).lineLimit(3).frame(maxWidth: .infinity, minHeight: 42, alignment: .topLeading)
+                if setup { DownloadList(items: model.downloads) }
                 Spacer(minLength: 0)
                 if model.busy {
                     HStack(spacing: 14) {
@@ -94,13 +107,17 @@ private struct LauncherWindow: View {
                         if !model.log.isEmpty { Button("Activity") { model.showDetails = true }.buttonStyle(.link) }
                     }.frame(height: 42).disabled(model.blocked)
                 }
-            }.padding(.horizontal, 36).padding(.vertical, 26)
+            }.padding(.horizontal, 36).padding(.vertical, setup ? 18 : 26)
             Divider().overlay(Color.white.opacity(0.07))
             HStack(spacing: 14) {
                 Text("v\(Controller.version)").monospacedDigit()
                 Divider().frame(height: 13)
                 Text("Wine 12.0-rc3  ·  DXMT 0.81  ·  DirectX 11")
                 Spacer()
+                if updates.checking && !model.busy {
+                    ProgressView().controlSize(.small)
+                    Text("Checking for updates…")
+                }
                 Menu {
                     Button("Refresh Status", action: model.refresh)
                         .disabled(model.blocked)
@@ -114,7 +131,12 @@ private struct LauncherWindow: View {
                         .disabled(model.blocked || installation.engine == 0)
                     Divider()
                     Link("Help and Requirements", destination: URL(string: Controller.project + "#readme")!)
-                    Link("Check for Updates…", destination: Controller.releases)
+                    Button("Check for Updates…") { updates.check() }
+                        .disabled(model.blocked || updates.checking)
+                    Toggle("Check for Launcher Updates on Launch", isOn: Binding(
+                        get: { updates.automatic }, set: { updates.setAutomatic($0) }
+                    )).disabled(model.blocked || updates.checking || !updates.available)
+                    Link("GitHub Releases", destination: Controller.releases)
                     Divider()
                     Button("Uninstall…", role: .destructive, action: model.uninstall)
                         .disabled(model.blocked || !installation.hasData)
@@ -127,7 +149,6 @@ private struct LauncherWindow: View {
         .background(ink)
         .foregroundStyle(.white)
         .sheet(isPresented: $model.showDetails) { Activity(model: model) }
-        .sheet(isPresented: $model.showSetup) { NewInstall(model: model) }
     }
 
     private var headline: String {
@@ -148,6 +169,9 @@ private struct LauncherWindow: View {
             if model.stage == 6 {
                 return "Sign in and select MONGIL inside Netmarble. Keep this window open while playing. To end the session, exit Netmarble from its tray."
             }
+            if let active = model.downloads.first(where: { $0.active }) {
+                return active.description
+            }
             return model.log.last ?? "Keep this window open. Progress will appear here."
         }
         if !model.activity.isEmpty && installation.state != "empty" { return model.activity }
@@ -155,22 +179,20 @@ private struct LauncherWindow: View {
         case "game": return "Open Netmarble to check for patches and launch the game. Sign in only inside the official launcher."
         case "launcher": return "Choose MONGIL in Netmarble. Keep the default C: location so the game stays inside the managed folder."
         case "partial": return "Setup can resume from the last completed step. Existing files will be checked first."
-        case "empty": return "Set up Wine and DirectX 11 in a private folder on your Mac. Then use the official Netmarble launcher to download MONGIL and play."
+        case "empty": return "Setup downloads Wine, DXMT, Visual C++ and the Netmarble installer. You’ll install and play MONGIL in Netmarble. Allow 50 GB plus room for patches."
         default: return "Looking in Application Support."
         }
     }
 
     @ViewBuilder private var mainAction: some View {
         if installation.state == "empty" {
-            Button { model.showSetup = true } label: { Label("Start Setup…", systemImage: "arrow.down.circle.fill") }
+            Button { model.start("--setup") } label: { Label("Start Setup", systemImage: "arrow.down.circle.fill") }
                 .buttonStyle(PrimaryButton())
         } else if installation.hasLauncher {
             Button { model.start("--open") } label: { Label("Open Netmarble", systemImage: "play.fill") }
                 .buttonStyle(PrimaryButton())
         } else if installation.state == "partial" {
-            Button {
-                if installation.engine == 1 { model.start("--setup") } else { model.showSetup = true }
-            } label: { Label("Finish setup", systemImage: "arrow.right") }
+            Button { model.start("--setup") } label: { Label("Finish Setup", systemImage: "arrow.right") }
                 .buttonStyle(PrimaryButton())
         } else {
             Button("Refresh", action: model.refresh).buttonStyle(PrimaryButton())
@@ -187,31 +209,32 @@ private struct PrimaryButton: ButtonStyle {
     }
 }
 
-private struct NewInstall: View {
-    @ObservedObject var model: Controller
+private struct DownloadList: View {
+    let items: [SetupDownload]
     var body: some View {
-        VStack(alignment: .leading, spacing: 17) {
-            Text("Set up MONGIL on your Mac").font(.title2.bold())
-            Text("You’ll need an Apple silicon Mac with Rosetta, an internet connection and about 50 GB free, plus room for patches.")
-            Divider()
-            Text("1. Download Wine and DXMT").font(.headline)
-            Text("Wine runs the Windows launcher. DXMT handles graphics. The third-party runtime runs with your Mac account’s permissions. Only proceed if you trust its source.")
-            HStack(spacing: 16) {
-                Link("Download .tar.xz ↗", destination: Controller.engineArchive)
-                Link("View release on GitHub ↗", destination: Controller.engineURL)
+        VStack(spacing: 0) {
+            ForEach(items) { item in
+                HStack(spacing: 10) {
+                    if item.active {
+                        ProgressView().controlSize(.small).frame(width: 17)
+                    } else {
+                        Image(systemName: item.symbol).foregroundStyle(item.tint).frame(width: 17)
+                    }
+                    Text(item.name).fontWeight(.medium)
+                    Spacer()
+                    Text(item.caption).foregroundStyle(item.tint).monospacedDigit()
+                }.frame(height: 27)
             }
-            Text("2. Choose the downloaded archive").font(.headline)
-            Text("Keep the archive compressed. We’ll verify it, create a private Windows profile, test graphics and install Visual C++ and Netmarble.")
-            Text("3. Install MONGIL in Netmarble").font(.headline)
-            Text("Sign in only inside Netmarble. Keep the default C: location so all game files stay together.")
-            Text("If macOS or the game blocks a component, stop and leave security protections enabled.").foregroundStyle(.secondary)
-            HStack {
-                Button("Cancel") { model.showSetup = false }.keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Choose Archive…", action: model.chooseRuntime).buttonStyle(.borderedProminent)
-            }
-        }.fixedSize(horizontal: false, vertical: true).padding(26).frame(width: 510)
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
     }
+}
+
+private extension SetupDownload {
+    var tint: Color { failed ? .orange : complete ? mint : active ? .white : secondaryText }
+    var symbol: String { failed ? "exclamationmark.triangle.fill" : complete ? "checkmark.circle.fill" : "circle" }
 }
 
 private struct Activity: View {
@@ -219,6 +242,7 @@ private struct Activity: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             Text("Launcher activity").font(.title2.bold())
+            if !model.downloads.isEmpty { DownloadList(items: model.downloads) }
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
@@ -237,7 +261,7 @@ private struct Activity: View {
                 Spacer()
                 Button("Done") { model.showDetails = false }.keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width: 620, height: 396)
+        }.padding(24).frame(width: 620, height: model.downloads.isEmpty ? 396 : 492)
     }
 }
 

@@ -5,7 +5,7 @@ extension Controller {
     func captureGallery() {
         guard let dir = ProcessInfo.processInfo.environment["GALLERY_PATH"] else { exit(1) }
         let out = URL(fileURLWithPath: dir)
-        let states = ["first-launch", "setup", "installed", "session"]
+        let states = ["first-launch", "preparing", "installed", "session"]
         install = Installation(state: "empty", free: 79)
         NSApp.activate(ignoringOtherApps: true)
         for (index, name) in states.enumerated() {
@@ -17,8 +17,8 @@ extension Controller {
                     print("Missing main window")
                     exit(2)
                 }
-                let target = name == "setup" ? window.attachedSheet : window
-                guard let target, let content = target.contentView else { exit(6) }
+                let target = window
+                guard let content = target.contentView else { exit(6) }
                 target.displayIfNeeded()
                 let root = content.superview ?? content
                 let bounds = root.bounds
@@ -30,9 +30,18 @@ extension Controller {
                 } catch { exit(5) }
                 print("Saved \(name) • \(rep.pixelsWide) x \(rep.pixelsHigh)")
                 if name == "first-launch" {
-                    showSetup = true
-                } else if name == "setup" {
-                    showSetup = false
+                    busy = true
+                    downloads = SetupDownload.all
+                    receive("[4/6]  Microsoft Visual C++ runtimes")
+                    receive("@download\twine\tdownloaded\t212300000")
+                    receive("@download\tx86\tdownloaded\t13400000")
+                    receive("@download\tx64\tdownloading\t8200000")
+                } else if name == "preparing" {
+                    busy = false
+                    stage = 0
+                    activity = ""
+                    log = []
+                    downloads = []
                     install = Installation(state: "game", engine: 1, report: 1, free: 79)
                 } else if name == "installed" {
                     busy = true
