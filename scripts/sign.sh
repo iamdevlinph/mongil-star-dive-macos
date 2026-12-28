@@ -90,14 +90,23 @@ notarize() {
     xcrun stapler validate "$2"
     codesign --verify --strict "$2"
 }
+framework="$app/Contents/Frameworks/Sparkle.framework"
+sparkle="$framework/Versions/B"
+sign --options runtime "$sparkle/XPCServices/Installer.xpc"
+sign --options runtime --preserve-metadata=entitlements "$sparkle/XPCServices/Downloader.xpc"
+sign --options runtime "$sparkle/Autoupdate"
+sign --options runtime "$sparkle/Updater.app"
+sign --options runtime "$framework"
 sign --options runtime "$app"
+codesign --verify --strict --deep "$app"
 ditto -c -k --keepParent "$app" "$work/app.zip"
 notarize "$work/app.zip" "$app"
 spctl --assess --type execute --verbose=4 "$app"
+ditto -c -k --keepParent "$app" "$PWD/dist/Mongil-Launcher-$version.zip"
 bash scripts/image.sh release
 sign --identifier ph.devlin.MongilLauncher.dmg "$image"
 notarize "$image" "$image"
 spctl --assess --type open --context context:primary-signature --verbose=4 "$image"
 bash scripts/smoke.sh "$image" release
-(cd dist && shasum -a 256 "$(basename "$image")" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+(cd dist && shasum -a 256 "$(basename "$image")" "Mongil-Launcher-$version.zip" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
 echo "Verified $image"

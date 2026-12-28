@@ -10,7 +10,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 app="$work/Mongil Launcher.app"
 c="$app/Contents"
-mkdir -p "$c/MacOS" "$c/Resources" "$work/Icon.iconset" dist
+mkdir -p "$c/Frameworks" "$c/MacOS" "$c/Resources" "$work/Icon.iconset" dist
 cat > "$c/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -26,16 +26,36 @@ cat > "$c/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
-<key>NSDownloadsFolderUsageDescription</key><string>Read the Wine and DXMT archive you select for setup.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Read a Netmarble installer you select if its automatic download fails.</string>
+<key>SUEnableAutomaticChecks</key><false/>
+<key>SUAllowsAutomaticUpdates</key><false/>
+<key>SUAutomaticallyUpdate</key><false/>
+<key>SUEnableSystemProfiling</key><false/>
+<key>SUEnableJavaScript</key><false/>
+<key>SUAllowsPackageUpdates</key><false/>
+<key>SURequireSignedFeed</key><true/>
+<key>SURequireFeedBundleIdentifier</key><true/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SUAllowsKeyRotationBeforeExtraction</key><false/>
 </dict></plist>
 PLIST
+if [[ -n "${SPARKLE_PUBLIC_KEY:-}" ]]; then
+    [[ "$SPARKLE_PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]] || exit 1
+    plutil -insert SUPublicEDKey -string "$SPARKLE_PUBLIC_KEY" "$c/Info.plist"
+fi
 plutil -lint "$c/Info.plist"
+bash scripts/get-sparkle.sh
+framework=$(find .build/sparkle/Sparkle.xcframework -type d -name Sparkle.framework -print)
+[[ -d "$framework" ]]
+ditto "$framework" "$c/Frameworks/Sparkle.framework"
+cp .build/sparkle/LICENSE "$c/Resources/Sparkle-LICENSE.txt"
 xcrun swift scripts/icon.swift "$work/Icon.iconset"
 iconutil --convert icns "$work/Icon.iconset" -o "$c/Resources/Icon.icns"
 cp Resources/Launcher.pl Resources/MongilStorage.pm "$c/Resources/"
 /usr/bin/base64 -D -i Probe/GraphicsCheck.b64 -o "$c/Resources/GraphicsCheck.exe"
 echo "02c3e40c6a94189b2639f66cc5cefc12f3c9974bea55f32c10cb8a6e44509ffd  $c/Resources/GraphicsCheck.exe" | shasum -a 256 -c -
-xcrun swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos15.0 Sources/*.swift -o "$c/MacOS/MongilLauncher"
+xcrun swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos15.0 -F "$c/Frameworks" -framework Sparkle \
+    -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' Sources/*.swift -o "$c/MacOS/MongilLauncher"
 codesign --force --sign - --options runtime "$app"
 codesign --verify --strict --verbose=2 "$app"
 out='dist/Mongil Launcher.app'

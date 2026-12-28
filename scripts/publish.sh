@@ -9,6 +9,7 @@ version=$(cat VERSION)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 tag="v$version"
 image="Mongil-Launcher-$version.dmg"
+archive="Mongil-Launcher-$version.zip"
 [[ -s "docs/$tag.md" ]] || exit 1
 export GH_HOST=github.com
 guard_target() {
@@ -25,17 +26,21 @@ if grep -Fxq "refs/tags/$tag" <<<"$refs" || grep -Fxq "$tag" <<<"$releases"; the
 fi
 if [[ ${1:-} == --check ]]; then echo "Ready to build $tag at $GITHUB_SHA."; exit 0; fi
 [[ ${1:-} == --publish ]] || exit 2
+for file in "$image" "$archive" appcast.xml; do
+    [[ -s "dist/$file" && ! -L "dist/$file" ]] || exit 1
+    grep -Fq "  $file" dist/SHA256SUMS || exit 1
+done
 (cd dist && shasum -a 256 -c SHA256SUMS)
 xcrun stapler validate "dist/$image"
 spctl --assess --type open --context context:primary-signature --verbose=4 "dist/$image"
 gh release create "$tag" --draft -R "$repo" --target "$GITHUB_SHA" --title "Mongil Launcher $tag" \
-    --notes-file "docs/$tag.md" "dist/$image" dist/SHA256SUMS
-# Keep the release in draft until both uploaded assets match the verified local files.
+    --notes-file "docs/$tag.md" "dist/$image" "dist/$archive" dist/appcast.xml dist/SHA256SUMS
+# Keep the release in draft until all uploaded assets match the verified local files.
 draft=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$tag\" and .target_commitish == \"$GITHUB_SHA\") | .id")
 [[ $draft =~ ^[0-9]+$ ]] || exit 1
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-for file in "$image" SHA256SUMS; do
+for file in "$image" "$archive" appcast.xml SHA256SUMS; do
     asset=$(gh api "repos/$repo/releases/$draft/assets" --jq ".[] | select(.name == \"$file\" and .state == \"uploaded\") | .id")
     [[ $asset =~ ^[0-9]+$ ]] || exit 1
     gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$asset" > "$work/$file"

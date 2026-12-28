@@ -125,7 +125,8 @@ else:
     assert '--location' in args
     name=dest.name.removesuffix('.part')
     shutil.copyfile(fixtures/name,dest)
-    if os.getenv('BAD_HASH'): dest.write_bytes(b'incomplete')
+    if os.getenv('BAD_HASH') and 'VC_redist' in name: dest.write_bytes(b'incomplete')
+    if os.getenv('SLOW_DL') and 'runtime-' in name: time.sleep(.65)
     print('200\n')
 '''
 
@@ -191,7 +192,7 @@ base.rename(Path.home()/'Trash')""")]:
             module.write_text(module.read_text().replace('/usr/sbin/lsof','/usr/bin/lsof').replace('sleep 1 if','sleep 0 if'))
     def launch(self,*args,rc=0,**kw):
         if not args:
-            args=('--setup',self.f/'runtime-1936ca18.tar.xz')
+            args=('--setup',)
         env=dict(os.environ,HOME=str(self.h),FIX=str(self.f),WINEPREFIX='/not-real',
                  UNRELATED_TEST_SECRET='not-for-wine', DXVK_CONFIG_FILE='/private/value',WINEDLLOVERRIDES='BAD_WINE_SETTING',**kw)
         res=subprocess.run(['/usr/bin/perl',self.a/'Resources/Launcher.pl',*args],env=env,stdin=subprocess.DEVNULL,
@@ -209,7 +210,13 @@ base.rename(Path.home()/'Trash')""")]:
     def test_normal(self):
         (self.h/'.wine').mkdir()
         (self.h/'.wine/user.reg').write_text('unchanged')
-        self.launch()
+        progress=self.launch(SLOW_DL='1')
+        for item in ('wine','x86','x64','netmarble'):
+            events=[l.split('\t')[2] for l in progress.splitlines() if l.startswith('@download\t'+item+'\t')]
+            self.assertEqual(events[0],'downloading')
+            self.assertEqual(events[-2:],['checking','downloaded'])
+        self.assertRegex(progress,r'@download\twine\tdownloading\t[1-9]\d*')
+        self.assertNotIn('@download',self.report.read_text())
         self.assertTrue(self.cfg.exists(),self.report.read_text())
         self.assertIn('PreferredRHI=dx11',self.cfg.read_text())
         prev='[D3DRHIPreference]\nPreferredRHI=dx12\n[Others]\nHair=1'
@@ -223,7 +230,12 @@ base.rename(Path.home()/'Trash')""")]:
         self.assertEqual((self.p/'calls').read_text().count('Setup.exe'),1)
         self.assertEqual((self.h/'.wine/user.reg').read_text(),'unchanged')
         self.assertIn('game',self.launch('--status'))
-        self.assertEqual(len((self.f/'requests').read_text().splitlines()),4)
+        requests=(self.f/'requests').read_text().splitlines()
+        self.assertEqual(len(requests),5)
+        self.assertTrue(requests[0].startswith('https://github.com/Radikahn/brokeMyArm/releases/download/engine-wine-12.0-rc3-dxmt-0.81-1936ca18/'))
+        for item in ('wine','x86','x64','netmarble'):
+            self.assertIn('@download\t'+item+'\tinstalled\t0',out)
+        self.assertNotIn('\tdownloading\t',out)
     def test_graphics_only(self):
         self.launch()
         requests=(self.f/'requests').read_bytes()
@@ -231,7 +243,7 @@ base.rename(Path.home()/'Trash')""")]:
         self.assertEqual((self.f/'requests').read_bytes(),requests)
     def test_probe_failure(self):
         self.assertIn('WineMetal did not load',self.launch(CHECK='43',rc=1))
-        self.assertFalse((self.f/'requests').exists())
+        self.assertEqual(len((self.f/'requests').read_text().splitlines()),1)
         self.assertIn('No verified graphics result',self.launch(CHECK='0',rc=1))
     def test_download_failure(self):
         self.assertIn('checksum mismatch',self.launch(BAD_HASH='1',rc=1))
@@ -272,9 +284,10 @@ base.rename(Path.home()/'Trash')""")]:
 
     def test_read_only_status(self):
         self.assertEqual(json.loads(self.launch('--status'))['state'],'empty')
-        for flag in ('--open','--basic-ui','--retry-setup','--check-only','--trash-data','--setup'):
+        for flag in ('--open','--basic-ui','--retry-setup','--check-only','--trash-data'):
             self.launch(flag,rc=1)
         self.launch('--trash-data',self.h,rc=2)
+        self.launch('--setup',self.f/'runtime-1936ca18.tar.xz',rc=2)
         self.assertFalse(self.root.exists())
         self.assertFalse((self.f/'requests').exists())
 
@@ -289,11 +302,33 @@ base.rename(Path.home()/'Trash')""")]:
         self.assertEqual((self.p/'calls').read_text().count('wineboot'),1)
 
     def test_bad_archive(self):
-        (self.f/'runtime-1936ca18.tar.xz').write_bytes(b'broken')
-        self.assertIn('Wrong or damaged',self.launch(rc=1))
+        wine=self.f/'runtime-1936ca18.tar.xz'
+        good=wine.read_bytes()
+        wine.write_bytes(b'broken')
+        out=self.launch(rc=1)
+        self.assertIn('checksum mismatch',out)
+        self.assertIn('@download\twine\tfailed',out)
+        self.assertNotIn('\tdownloaded\t',out)
         self.assertFalse((self.p/'calls').exists())
-        self.assertFalse((self.f/'requests').exists())
-        self.assertFalse(self.root.exists())
+        self.assertFalse((self.root/'Engine-1936ca18').exists())
+        self.assertEqual(json.loads(self.launch('--status'))['state'],'partial')
+        wine.write_bytes(good)
+        self.assertIn('@download\twine\tdownloaded',self.launch())
+
+    def test_offline_and_resume(self):
+        out=self.launch(NO_NET='1',rc=1)
+        self.assertIn('@download\twine\tfailed',out)
+        self.assertIn('network or server error',out)
+        self.assertEqual(json.loads(self.launch('--status'))['engine'],0)
+        self.launch('--check-only',rc=1)
+        self.assertEqual(len((self.f/'requests').read_text().splitlines()),1)
+        target=self.root/'Downloads/runtime-1936ca18.tar.xz'
+        target.symlink_to(self.f/'runtime-1936ca18.tar.xz')
+        self.assertIn('Unexpected cache',self.launch(rc=1))
+        target.unlink()
+        shutil.copy(self.f/target.name,target)
+        self.assertIn('@download\twine\tcached',self.launch())
+        self.assertFalse(target.exists())
 
     def test_clean_setup_ignores_other_profiles(self):
         other=self.h/'Downloads/Another Game/Bottle'
@@ -301,7 +336,7 @@ base.rename(Path.home()/'Trash')""")]:
         save=other/'settings.ini'
         save.write_text('keep me')
         self.assertEqual(json.loads(self.launch('--status'))['state'],'empty')
-        self.launch('--setup',other,rc=1)
+        self.launch('--setup',other,rc=2)
         self.assertFalse(self.root.exists())
         self.launch()
         self.assertTrue((self.root/'.mongil-launcher').exists())
