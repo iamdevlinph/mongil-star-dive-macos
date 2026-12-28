@@ -324,6 +324,13 @@ sub update_moved_links {
 }
 
 sub prepare {
+    if ($archive && !-d $engine) {
+        fail('Choose the exact Wine + DXMT archive from the runtime release.')
+            unless owned_file($archive) && -s $archive <= 700_000_000;
+        # Check before creating a fresh root, then recheck the staged copy before extraction.
+        info('Checking the selected Wine archive');
+        fail('Wrong or damaged runtime. Select the 1936ca18 archive.') unless digest($archive) eq $assets{wine}[3];
+    }
     if (present($base)) {
         acquire($base);
         check_idle($base);
@@ -458,7 +465,6 @@ sub runtime {
     if (!-d $engine) {
         fail('Choose the exact Wine + DXMT archive from the runtime release.') unless $archive && owned_file($archive) && -s $archive <= 700_000_000;
         my $winefile = "$temp/runtime.tar.xz";
-        info('Checking the selected Wine archive');
         copy($archive,$winefile) or fail('Could not stage the selected runtime.');
         fail('Wrong or damaged runtime. Select the 1936ca18 archive.') unless digest($winefile) eq $assets{wine}[3];
         good('Runtime archive verified (SHA-256)');
@@ -470,7 +476,7 @@ sub runtime {
         unlink $winefile;
     } else { good('Reusing the existing Wine and DXMT installation') }
     my $root = $engine;
-    fail('The private Wine runtime is incomplete. See the README for repair.') unless complete_engine($root);
+    fail('The private Wine runtime is incomplete. Back up the data and see Help and Requirements.') unless complete_engine($root);
     $wine = "$root/bin/wine";
     $server = "$root/bin/wineserver";
     $ENV{PATH} = "$root/bin:$path";

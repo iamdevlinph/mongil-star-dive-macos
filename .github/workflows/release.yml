@@ -1,0 +1,65 @@
+name: Signed private DMG
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: mongil-private-release
+  cancel-in-progress: false
+jobs:
+  gate:
+    if: >-
+      github.repository == 'iamdevlinph/mongil-star-dive-macos' &&
+      github.event.repository.private && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release v') ||
+       startsWith(github.event.head_commit.message, 'Retry release v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check target version and required settings
+        env:
+          SIGNING_READY: >-
+            ${{ secrets.APPLE_CERTIFICATE_BASE64 != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' &&
+                secrets.APPLE_TEAM_ID != '' && secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            subject=$(git log -1 --format=%s)
+            [[ "$subject" == "Release v$(cat VERSION)" || "$subject" == "Retry release v$(cat VERSION)" ]]
+          fi
+          [[ "$SIGNING_READY" == true ]] || { echo 'Run bash scripts/configure-signing.sh on your Mac first.'; exit 1; }
+      - run: bash scripts/test.sh
+  release:
+    needs: gate
+    runs-on: macos-15
+    timeout-minutes: 215
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: bash scripts/publish.sh --check
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Build and verify launcher
+        run: |
+          bash scripts/test.sh
+          bash scripts/build.sh
+          bash Tests/mac.sh
+      - name: Sign, notarize, staple and check the mounted release
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: bash scripts/sign.sh ci
+      - name: Check uploaded bytes and publish to private Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish.sh --publish

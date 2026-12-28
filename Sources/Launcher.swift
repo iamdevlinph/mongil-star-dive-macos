@@ -265,9 +265,11 @@ private struct Sky: View {
             context.rotate(by: .degrees(24))
             var compass = Path()
             compass.move(to: CGPoint(x: 0, y: -86))
-            compass.addLines([CGPoint(x: 13, y: -16), CGPoint(x: 64, y: 0), CGPoint(x: 13, y: 16),
-                              CGPoint(x: 0, y: 86), CGPoint(x: -13, y: 16), CGPoint(x: -64, y: 0),
-                              CGPoint(x: -13, y: -16)])
+            for point in [CGPoint(x: 13, y: -16), CGPoint(x: 64, y: 0), CGPoint(x: 13, y: 16),
+                          CGPoint(x: 0, y: 86), CGPoint(x: -13, y: 16), CGPoint(x: -64, y: 0),
+                          CGPoint(x: -13, y: -16)] {
+                compass.addLine(to: point)
+            }
             compass.closeSubpath()
             context.fill(compass, with: .linearGradient(Gradient(colors: [.white, mint]),
                                                        startPoint: CGPoint(x: 0, y: -32), endPoint: CGPoint(x: 0, y: 76)))

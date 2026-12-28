@@ -294,7 +294,7 @@ base.rename(Path.home()/'Trash')""")]:
         self.assertIn('Wrong or damaged',self.launch(rc=1))
         self.assertFalse((self.p/'calls').exists())
         self.assertFalse((self.f/'requests').exists())
-        self.launch('--trash-data')
+        self.assertFalse(self.root.exists())
 
     def old(self):
         self.launch()

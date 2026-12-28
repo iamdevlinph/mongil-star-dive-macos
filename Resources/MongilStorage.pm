@@ -64,14 +64,7 @@ sub lock_test {
         }
     }
     my $mark = "$base/.mongil-mac-test";
-    if (present($mark)) {
-        die $unknown unless small_file($mark, 128) eq $marker;
-    } else {
-        # Version 0.1.0 predates the marker. Require its directory layout and a second signature.
-        for (qw(Bottle Downloads WineHome ShaderCache)) { die $unknown unless owned_dir("$base/$_") }
-        my $report = grep { small_file("$base/$_-Report.txt", 1048576, 1) eq "Mongil Mac Test  0.1.0\n" } qw(Mongil Previous);
-        die $unknown unless $report || small_file("$base/Bottle/.initialized", 128) eq "1936ca18\n";
-    }
+    die $unknown unless small_file($mark, 128) eq $marker;
     return $lock;
 }
 

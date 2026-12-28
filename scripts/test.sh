@@ -17,4 +17,5 @@ perl -c Resources/Launcher.pl
 PROBE="$work/GraphicsCheck.exe" perl Tests/settings.pl
 if [[ $(uname) == Linux ]]; then
     PROBE="$work/GraphicsCheck.exe" python3 Tests/integration.py -v
+    python3 Tests/publish.py -v
 fi

@@ -1,0 +1,78 @@
+"""Exercise the private release checks against a disposable, offline CLI stand-in."""
+from pathlib import Path
+import os, tempfile, shutil, hashlib, subprocess, unittest
+
+root = Path(__file__).resolve().parents[1]
+repo = 'iamdevlinph/mongil-star-dive-macos'
+commit = 'c'*40
+fake = r'''
+import sys, os
+from pathlib import Path
+a=sys.argv[1:]
+command=Path(sys.argv[0]).name
+sha=os.environ['GITHUB_SHA']
+mode=os.environ['CASE']
+with open('trace','a') as f: print(command,*a,file=f)
+if command=='git':
+    print(sha)
+elif command in ['xcrun','spctl']:
+    if mode=='rejected': sys.exit(1)
+elif command=='gh':
+    route=next((s.split('?',1)[0] for s in a if s.startswith('repos/')),'')
+    if a[:2]==['release','create']:
+        assert '--draft' in a and a[a.index('--target')+1]==sha
+        Path('draft').touch()
+    elif '-X' in a:
+        assert 'draft=false' in a and route.endswith('/releases/12')
+        Path('published').touch()
+    elif 'assets/' in route:
+        name='Mongil-Launcher-0.2.0.dmg' if route.endswith('/44') else 'SHA256SUMS'
+        sys.stdout.buffer.write(b'bad' if mode=='corrupt' else (Path('dist')/name).read_bytes())
+    elif route.endswith('/assets'):
+        print(44 if '.dmg' in a[-1] else 45)
+    elif route.endswith('/releases'):
+        if mode=='duplicate': print('v0.2.0')
+        elif Path('draft').exists(): print(12)
+    elif '/git/matching-refs/' in route:
+        if mode=='tag': print('refs/tags/v0.2.0')
+    elif '/git/ref/' in route or '/commits/' in route:
+        print('stale' if mode=='stale' else sha)
+    elif '/releases/tags/' in route:
+        print('false')
+    elif route=='repos/iamdevlinph/mongil-star-dive-macos':
+        print('false' if mode=='public' else 'true')
+    else: sys.exit(2)
+'''
+
+class Release(unittest.TestCase):
+    def simulate(self, case):
+        with tempfile.TemporaryDirectory() as folder:
+            p=Path(folder)
+            for d in ('dist','docs','scripts','bin'): (p/d).mkdir()
+            (p/'VERSION').write_text('0.2.0\n')
+            (p/'docs/v0.2.0.md').write_text('Test release')
+            shutil.copyfile(root/'scripts/publish.sh', p/'scripts/publish.sh')
+            image='Mongil-Launcher-0.2.0.dmg'
+            (p/'dist'/image).write_bytes(b'test')
+            (p/'dist/SHA256SUMS').write_text(hashlib.sha256(b'test').hexdigest()+'  '+image+'\n')
+            for command in ('gh','git','xcrun','spctl'):
+                f=p/'bin'/command
+                f.write_text('#!/usr/bin/python3\n'+fake)
+                f.chmod(0o755)
+            env=dict(PATH=str(p/'bin')+':/usr/bin:/bin', CASE=case, GITHUB_SHA=commit,
+                     GITHUB_ACTIONS='true', GITHUB_REPOSITORY=repo, GITHUB_REF='refs/heads/main')
+            result=subprocess.run(['/bin/bash','scripts/publish.sh','--publish'],cwd=p,env=env,capture_output=True)
+            self.assertEqual(result.returncode==0,case=='ok',result.stderr)
+            self.assertEqual((p/'draft').exists(),case in ('ok','corrupt'))
+            self.assertEqual((p/'published').exists(),case=='ok')
+
+    def test_checksums(self): self.simulate('corrupt')
+    def test_stale_commit(self): self.simulate('stale')
+    def test_private_only(self): self.simulate('public')
+    def test_duplicated_draft(self): self.simulate('duplicate')
+    def test_existing_tag(self): self.simulate('tag')
+    def test_gatekeeper(self): self.simulate('rejected')
+    def test_verified(self): self.simulate('ok')
+
+if __name__=='__main__':
+    unittest.main()
