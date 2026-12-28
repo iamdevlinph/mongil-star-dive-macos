@@ -26,10 +26,10 @@ elif command=='gh':
         assert 'draft=false' in a and route.endswith('/releases/12')
         Path('published').touch()
     elif 'assets/' in route:
-        name='Mongil-Launcher-0.2.0.dmg' if route.endswith('/44') else 'SHA256SUMS'
-        sys.stdout.buffer.write(b'bad' if mode=='corrupt' else (Path('dist')/name).read_bytes())
+        name={'44':'Mongil-Launcher-0.2.0.dmg','45':'SHA256SUMS','46':'Mongil-Launcher-0.2.0.zip','47':'appcast.xml'}[route.split('/')[-1]]
+        sys.stdout.buffer.write(b'bad' if mode=='corrupt' or (mode=='bad-feed' and name=='appcast.xml') else (Path('dist')/name).read_bytes())
     elif route.endswith('/assets'):
-        print(44 if '.dmg' in a[-1] else 45)
+        print(44 if '.dmg' in a[-1] else 46 if '.zip' in a[-1] else 47 if '.xml' in a[-1] else 45)
     elif route.endswith('/releases'):
         if mode=='duplicate': print('v0.2.0')
         elif Path('draft').exists(): print(12)
@@ -53,8 +53,13 @@ class Release(unittest.TestCase):
             (p/'docs/v0.2.0.md').write_text('Test release')
             shutil.copyfile(root/'scripts/publish.sh', p/'scripts/publish.sh')
             image='Mongil-Launcher-0.2.0.dmg'
-            (p/'dist'/image).write_bytes(b'test')
-            (p/'dist/SHA256SUMS').write_text(hashlib.sha256(b'test').hexdigest()+'  '+image+'\n')
+            sums=[]
+            for filename in [image, image.replace('.dmg','.zip'), 'appcast.xml']:
+                body=filename.encode()
+                (p/'dist'/filename).write_bytes(body)
+                sums.append(hashlib.sha256(body).hexdigest()+'  '+filename+'\n')
+            (p/'dist/SHA256SUMS').write_text(''.join(sums))
+            if case=='missing-feed': (p/'dist/appcast.xml').unlink()
             for command in ('gh','git','xcrun','spctl'):
                 f=p/'bin'/command
                 f.write_text('#!/usr/bin/python3\n'+fake)
@@ -63,7 +68,7 @@ class Release(unittest.TestCase):
                      GITHUB_ACTIONS='true', GITHUB_REPOSITORY=repo, GITHUB_REF='refs/heads/main')
             result=subprocess.run(['/bin/bash','scripts/publish.sh','--publish'],cwd=p,env=env,capture_output=True)
             self.assertEqual(result.returncode==0,case=='ok',result.stderr)
-            self.assertEqual((p/'draft').exists(),case in ('ok','corrupt'))
+            self.assertEqual((p/'draft').exists(),case in ('ok','corrupt','bad-feed'))
             self.assertEqual((p/'published').exists(),case=='ok')
 
     def test_checksums(self): self.simulate('corrupt')
@@ -72,6 +77,8 @@ class Release(unittest.TestCase):
     def test_duplicated_draft(self): self.simulate('duplicate')
     def test_existing_tag(self): self.simulate('tag')
     def test_gatekeeper(self): self.simulate('rejected')
+    def test_corrupt_feed(self): self.simulate('bad-feed')
+    def test_missing_feed(self): self.simulate('missing-feed')
     def test_verified(self): self.simulate('ok')
 
 if __name__=='__main__':
