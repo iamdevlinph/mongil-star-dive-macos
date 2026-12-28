@@ -9,7 +9,7 @@ permissions:
   contents: write
 jobs:
   gallery:
-    if: ${{ !contains(github.event.head_commit.message, '[verify downloads]') && github.repository == 'iamdevlinph/mongil-star-dive-macos' && github.event.repository.private && github.ref == 'refs/heads/screenshots' }}
+    if: ${{ !contains(github.event.head_commit.message, '[verify') && github.repository == 'iamdevlinph/mongil-star-dive-macos' && github.event.repository.private && github.ref == 'refs/heads/screenshots' }}
     runs-on: macos-15
     timeout-minutes: 5
     steps:
@@ -83,3 +83,30 @@ jobs:
           print "Netmarble HTTPS and Windows installer format checks passed.\n";
           PERL
           /usr/bin/perl CheckDownloads.pl
+
+  verify-updates:
+    if: contains(github.event.head_commit.message, '[verify updates]') && github.repository == 'iamdevlinph/mongil-star-dive-macos' && github.event.repository.private
+    permissions:
+      contents: read
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Compile launcher and test native status logic
+        env:
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+        run: |
+          bash scripts/build.sh
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/SetupDownload.swift Sources/PrivateRelease.swift Tests/SetupAndUpdates.swift -o "$RUNNER_TEMP/test-models"
+          "$RUNNER_TEMP/test-models"
+      - name: Exercise the signed private feed from an older host
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          release=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          echo "${release#v}" > VERSION
+          gh release download "$release" --repo "$GITHUB_REPOSITORY" -p "Mongil-Launcher-$(cat VERSION).zip" -D dist
+          bash Tests/live-feed.sh

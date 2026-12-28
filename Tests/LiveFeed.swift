@@ -7,7 +7,7 @@ import Sparkle
 @MainActor
 final class Probe: NSObject, SPUUpdaterDelegate {
     static let probe = Probe()
-    private var current: PrivateRelease!
+    private var current: SignedFeed!
     private var result: String?
     private lazy var controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
 
@@ -21,26 +21,24 @@ final class Probe: NSObject, SPUUpdaterDelegate {
     func run() async {
         do {
             let token = ProcessInfo.processInfo.environment["GH_TOKEN"]!
-            current = try await PrivateRelease.latest(token: token)
+            current = try await SignedFeed(token: token)
             let updater = controller.updater
             try updater.start()
             guard updater.canCheckForUpdates else { exit(3) }
-            updater.httpHeaders = ["Authorization": "Bearer " + token, "Accept": "application/octet-stream"]
             updater.checkForUpdateInformation()
         } catch {
-            print("GitHub release lookup or updater start failed", (error as NSError).code)
+            print("GitHub release lookup or updater start failed", (error as NSError).domain, (error as NSError).code)
             exit(4)
         }
     }
 
-    func feedURLString(for updater: SPUUpdater) -> String? { current.feed.absoluteString }
+    func feedURLString(for updater: SPUUpdater) -> String? { current.url.absoluteString }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         guard item.versionString == CommandLine.arguments[1], let url = item.fileURL else { exit(5) }
         let request = NSMutableURLRequest(url: url)
-        request.allHTTPHeaderFields = updater.httpHeaders
         current.prepare(request)
-        guard request.url == current.archive else { exit(6) }
+        guard request.url == current.release.archive else { exit(6) }
         result = item.versionString
         Task {
             do {
