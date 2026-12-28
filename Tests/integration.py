@@ -176,6 +176,8 @@ base.rename(Path.home()/'Trash')""")]:
         script=kit/'Resources/Launcher.pl'
         content=script.read_text()
         import re
+        content,n=re.subn(r"(my \$installer_sha = ')[a-f0-9]{64}",lambda m:m.group(1)+digest(self.f/'net.exe'),content)
+        self.assertEqual(n,1)
         for filename in ['runtime-1936ca18.tar.xz','VC_redist.x86.exe','VC_redist.x64.exe']:
             pattern="('"+re.escape(filename)+"',\\s*'[^']+',\\s*')[a-f0-9]{64}"
             content,n=re.subn(pattern,lambda m:m.group(1)+digest(self.f/filename),content)
@@ -261,6 +263,26 @@ base.rename(Path.home()/'Trash')""")]:
         picked=self.h/'Netmarble_Installer_Monster2.exe'
         shutil.copyfile(self.f/'net.exe',picked)
         self.assertIn('Windows installer ready',self.launch(HTML='1',PICK=str(picked)))
+    def test_netmarble_checksum(self):
+        src=self.f/'net.exe'
+        src.write_bytes(src.read_bytes()+b'valid format but unapproved bytes')
+        output=self.launch(rc=1)
+        self.assertIn('Netmarble installer checksum mismatch',output)
+        self.assertIn('@download\tnetmarble\tfailed',output)
+        self.assertNotIn('Setup.exe',(self.p/'calls').read_text())
+        picked=self.h/'Netmarble_Installer_Monster2.exe'
+        shutil.copyfile(src,picked)
+        self.assertIn('checksum mismatch',self.launch(HTML='1',PICK=str(picked),rc=1))
+        self.assertNotIn('Setup.exe',(self.p/'calls').read_text())
+    def test_reject_modified_cache(self):
+        self.launch(CANCEL='1',rc=1)
+        cached=self.p/'drive_c/MongilCheck/Netmarble_Launcher_Setup.exe'
+        cached.write_bytes(cached.read_bytes()+b'changed')
+        self.report.write_text('Mongil Launcher  0.4.0\n00:00  Publisher installer SHA-256 '+digest(cached)+'\n')
+        self.assertIn('Could not verify the saved installer',self.launch(NO_NET='1',rc=1))
+        self.assertEqual((self.p/'calls').read_text().count('Setup.exe'),1)
+        self.assertIn('Windows installer ready',self.launch())
+        self.assertEqual(digest(cached),digest(self.f/'net.exe'))
     def test_macos(self):
         self.assertIn('macOS 15',self.launch(OSVER='13.1',rc=1))
         self.assertIn('Rosetta is required',self.launch(NO_ROSETTA='1',rc=1))
@@ -295,10 +317,10 @@ base.rename(Path.home()/'Trash')""")]:
         self.launch(CANCEL='1',rc=1)
         self.assertEqual(json.loads(self.launch('--status'))['state'],'partial')
         self.launch('--open',rc=1)
-        self.assertIn('previous download',self.launch('--setup',NO_NET='1'))
+        self.assertIn('approved installer',self.launch('--setup',NO_NET='1'))
         self.launch('--open',NO_NET='1')
         self.assertEqual((self.p/'calls').read_text().count('Setup.exe'),2)
-        self.assertIn('previous download',self.launch('--retry-setup',NO_NET='1'))
+        self.assertIn('approved installer',self.launch('--retry-setup',NO_NET='1'))
         self.assertEqual((self.p/'calls').read_text().count('wineboot'),1)
 
     def test_bad_archive(self):

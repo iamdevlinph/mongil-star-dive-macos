@@ -1,5 +1,4 @@
-// Only compiled in the disposable macOS release test. Use an older host version
-// to exercise Sparkle's real discovery path. Never launch or install the ZIP.
+// A disposable, older host exercises Sparkle discovery without installing the update.
 import AppKit
 import Sparkle
 
@@ -7,53 +6,56 @@ import Sparkle
 @MainActor
 final class Probe: NSObject, SPUUpdaterDelegate {
     static let probe = Probe()
-    private var current: SignedFeed!
-    private var result: String?
+    private var found = false
     private lazy var controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
 
     static func main() {
         _ = NSApplication.shared
-        Task { await probe.run() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 45) { print("Feed check timed out."); exit(2) }
+        Task { probe.run() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { print("Feed check timed out."); exit(2) }
         NSApp.run()
     }
 
-    func run() async {
+    func run() {
         do {
-            let token = ProcessInfo.processInfo.environment["GH_TOKEN"]!
-            current = try await SignedFeed(token: token)
-            print("Resolved private release asset on GitHub CDN.")
+            guard Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String == UpdatePolicy.feed else { exit(1) }
             let updater = controller.updater
             try updater.start()
             guard updater.canCheckForUpdates else { exit(3) }
             updater.checkForUpdateInformation()
         } catch {
-            print("GitHub release lookup or updater start failed", (error as NSError).domain, (error as NSError).code)
+            print("Updater start failed", (error as NSError).domain, (error as NSError).code)
             exit(4)
         }
     }
 
-    func feedURLString(for updater: SPUUpdater) -> String? { current.url.absoluteString }
+    // Public discovery uses the unmodified app's SUFeedURL.
+    func feedURLString(for updater: SPUUpdater) -> String? {
+        ProcessInfo.processInfo.environment["STAGED_FEED"]
+    }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-        guard item.versionString == CommandLine.arguments[1], let url = item.fileURL else { exit(5) }
-        let request = NSMutableURLRequest(url: url)
-        current.prepare(request)
-        guard request.url == current.release.archive else { exit(6) }
-        result = item.versionString
+        guard item.versionString == CommandLine.arguments[1], let url = item.fileURL,
+              UpdatePolicy.accepts(url, version: item.versionString) else { exit(5) }
+        print("Sparkle accepted the signed feed and found the expected launcher ZIP for \(item.versionString).")
+        found = true
+        if ProcessInfo.processInfo.environment["STAGED_FEED"] != nil { exit(0) }
         Task {
             do {
-                let (received, response) = try await URLSession.shared.data(for: request as URLRequest)
+                let config = URLSessionConfiguration.ephemeral
+                config.urlCredentialStorage = nil
+                config.httpCookieStorage = nil
+                let (received, response) = try await URLSession(configuration: config).data(from: url)
                 let expected = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
                 guard (response as? HTTPURLResponse)?.statusCode == 200, received == expected else { exit(7) }
-                print("Sparkle accepted the private feed and found version \(item.versionString). Authenticated ZIP matched the signed build.")
+                print("Anonymous ZIP request matched the verified download.")
                 exit(0)
-            } catch { print("Private ZIP request failed", (error as NSError).code); exit(8) }
+            } catch { print("ZIP request failed", (error as NSError).code); exit(8) }
         }
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
-        if result == nil {
+        if !found {
             var cause = error as NSError?
             while let problem = cause {
                 print("Sparkle check failed", problem.domain, problem.code)

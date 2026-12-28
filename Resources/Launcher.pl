@@ -1,4 +1,4 @@
-# Private Mac launcher engine. Executed only from the signed app resources.
+# Mongil Launcher setup and session helper. SPDX-License-Identifier: GPL-3.0-only
 use strict;
 use warnings;
 use 5.020;
@@ -17,9 +17,11 @@ use Encode qw(decode encode FB_CROAK);
 my $storage = dirname(abs_path(__FILE__)).'/MongilStorage.pm';
 require $storage;
 MongilStorage->import(qw(present owned_dir owned_file identity small_file lock_test check_idle));
-my $version = '0.3.1';
+my $version = '0.4.0';
 my $action;
 my $probe_hash = '02c3e40c6a94189b2639f66cc5cefc12f3c9974bea55f32c10cb8a6e44509ffd';
+# Verified with Windows Authenticode and the macOS download path. See docs/RELEASE.md.
+my $installer_sha = 'cdfaf79c6b9551630fcf710d8ec8c05dea613aba515ffce6ac7f53e1d0cf5017';
 my $publisher = 'https://apis.netmarble.com/cpplauncher/view/launcher/download';
 my $official = 'https://stardive.netmarble.com/en/pcplay';
 my %assets = (
@@ -37,7 +39,7 @@ my %assets = (
 # Only typed progress and error codes go into the shareable report.
 my ($home, $base, $drive, $prefix, $cache, $engine, $wine, $server, $report, $lock);
 my ($phase, $check_only, $plain, $basic_ui) = ('Startup',0,0,0);
-my ($retry_setup, $last_setup_hash) = (0, '');
+my $retry_setup = 0;
 my $path = '/usr/bin:/bin:/usr/sbin:/sbin';
 my $t0 = time;
 my @history;
@@ -276,7 +278,6 @@ sub prepare {
     set_roots();
     safe_dir($base,"$base/Temp");
     $temp = tempdir('work-XXXXXXXX', DIR=>$base, CLEANUP=>1);
-    read_prior_setup();
     $report = "$base/Mongil-Report.txt";
     if (-f $report && !-l $report) {
         rename($report, "$base/Previous-Report.txt") or fail('Unable to rotate the previous report.');
@@ -358,18 +359,18 @@ sub fetch_with_progress {
 }
 sub download {
     my ($url,$dest,$id) = @_;
-    my $pinned = $id ne 'netmarble';
+    my $follow_redirects = $id ne 'netmarble';
     transfer($id,'downloading',0);
-    my $max = $pinned ? 700_000_000 : 450_000_000;
+    my $max = $follow_redirects ? 700_000_000 : 450_000_000;
     for my $hop (0..6) {
-        return 'unrecognized publisher redirect' if !$pinned && !netmarble_url($url);
+        return 'unrecognized publisher redirect' if !$follow_redirects && !netmarble_url($url);
         unlink $dest if -f $dest;
         my @cmd = ("$system/curl",'-q','--proto','=https','--proto-redir','=https',
             '--connect-timeout','25','--max-time','1800','--retry','2','--speed-limit','512','--speed-time','60',
             '--max-filesize',$max,'--fail','--silent',
             '--output',$dest,'--write-out',"%{http_code}\n%{redirect_url}",'--user-agent',
             'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) MongilLauncher/0.2');
-        push @cmd, '--location','--max-redirs','7' if $pinned;
+        push @cmd, '--location','--max-redirs','7' if $follow_redirects;
         push @cmd, '--url',$url;
         my $reply = fetch_with_progress($id,$dest,@cmd);
         my ($http,$next) = split /\n/,$reply,2;
@@ -378,7 +379,7 @@ sub download {
             transfer($id,'checking',-s $dest);
             return '';
         }
-        return "HTTP $http" unless !$pinned && $http =~ /^(301|302|303|307|308)$/ && $next;
+        return "HTTP $http" unless !$follow_redirects && $http =~ /^(301|302|303|307|308)$/ && $next;
         $url = $next;
     }
     return 'redirect limit';
@@ -668,38 +669,26 @@ sub interactive_download {
     fail('Select the official Netmarble installer only.') unless basename($chosen) =~ /(?:netmarble|stardive|monster2|mongil).*\.exe\z/i && is_installer($chosen);
     return $chosen;
 }
-sub read_prior_setup {
-    # Read before rotating reports. A match establishes continuity with the
-    # last download, not publisher trust. Never follow a report symlink.
-    for my $name (qw(Mongil Previous)) {
-        my $log = small_file("$base/$name-Report.txt", 1048576);
-        next unless $log =~ /\AMongil Launcher  \d+\.\d+\.\d+\r?\n/;
-        my @hashes = $log =~ /^\d{2,}:\d{2}  Publisher installer SHA-256 ([a-f0-9]{64})\r?$/mg;
-        $last_setup_hash ||= $hashes[-1] if @hashes;
-    }
-    # Keep only the installer fingerprint when additional graphics-only runs
-    # rotate both reports. This lives outside the Wine drive.
-    my $stamp = "$cache/Netmarble-Setup.sha256";
-    my $saved = small_file($stamp, 128);
-    if ($last_setup_hash) {
-        atomic($stamp, "$last_setup_hash\n") if !present($stamp) ||
-            (owned_file($stamp) && $saved ne "$last_setup_hash\n");
-    } elsif ($saved =~ /\A([a-f0-9]{64})\n\z/) {
-        $last_setup_hash = $1;
-    }
+sub approved_installer {
+    my ($file) = @_;
+    return is_installer($file) && digest($file) eq $installer_sha;
+}
+sub require_installer {
+    fail('Netmarble installer checksum mismatch. Setup stopped before running it. Check for a Mac launcher update.')
+        unless approved_installer($_[0]);
 }
 sub get_installer {
     my $folder = safe_dir($prefix, "$drive/MongilCheck");
     my $local = "$folder/Netmarble_Launcher_Setup.exe";
     if (present($local)) {
         fail('Unexpected installer file or link. Nothing started.') unless owned_file($local);
-        if ($last_setup_hash && is_installer($local) && digest($local) eq $last_setup_hash) {
-            record("Publisher installer SHA-256 $last_setup_hash");
+        if (approved_installer($local)) {
+            record("Publisher installer SHA-256 $installer_sha");
             transfer('netmarble','cached',-s $local);
-            good('Reusing the Netmarble installer. SHA-256 matches the previous download.');
+            good('Reusing the Netmarble installer. SHA-256 matches the approved installer.');
             return $local;
         }
-        caution('Could not verify the saved installer against the previous download. Downloading a new copy.');
+        caution('Could not verify the saved installer against the approved checksum. Downloading a new copy.');
     }
     my $dst = "$temp/netmarble.exe";
     info('Downloading the current Windows installer from Netmarble over HTTPS');
@@ -711,11 +700,10 @@ sub get_installer {
         $source = 'selected';
         $dst = interactive_download();
     }
+    require_installer($dst);
     file_copy($dst,$local);
-    fail('The installer is incomplete. Nothing started.') unless is_installer($local);
-    my $hash = digest($local);
-    record("Publisher installer SHA-256 $hash");
-    atomic("$cache/Netmarble-Setup.sha256","$hash\n");
+    require_installer($local);
+    record("Publisher installer SHA-256 $installer_sha");
     transfer('netmarble',$source,-s $local);
     good('Windows installer ready');
     return $local;
@@ -731,6 +719,7 @@ sub start_official {
     # Scope the override to the Setup process tree, never the bottle registry.
     local $ENV{WINEDLLOVERRIDES} = $ENV{WINEDLLOVERRIDES};
     if ($installer) {
+        require_installer($exe);
         $ENV{WINEDLLOVERRIDES} .= ';powershell.exe=d';
         good('Setup compatibility mode enabled for the Wine PowerShell check');
     }

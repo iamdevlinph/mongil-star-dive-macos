@@ -1,0 +1,22 @@
+name: Verify public downloads
+on:
+  public:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: >-
+      github.repository == 'iamdevlinph/mongil-star-dive-macos' && github.ref == 'refs/heads/main' &&
+      !github.event.repository.private
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check the public DMG, ZIP, checksums and Sparkle feed without credentials
+        env:
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+        run: bash Tests/verify-assets.sh public

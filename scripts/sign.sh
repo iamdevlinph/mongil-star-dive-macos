@@ -32,7 +32,7 @@ trap clean EXIT
 trap 'exit 130' INT TERM
 case "${1:-local}" in
     ci)
-        [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_REPOSITORY:-} == iamdevlinph/mongil-star-dive-macos && ${GITHUB_REF:-} == refs/heads/main ]] || fail 'Expected the private repository main branch on a GitHub-hosted runner.'
+        [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_REPOSITORY:-} == iamdevlinph/mongil-star-dive-macos && ${GITHUB_REF:-} == refs/heads/main ]] || fail 'Expected the original repository main branch on a GitHub-hosted runner.'
         for name in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD; do
             [[ -n "${!name:-}" ]] || fail "Missing $name. Run scripts/configure-signing.sh from your Mac."
         done

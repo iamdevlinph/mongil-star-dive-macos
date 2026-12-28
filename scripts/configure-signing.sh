@@ -3,15 +3,13 @@
 set +x
 set -euo pipefail
 umask 077
-repo='iamdevlinph/mongil-star-dive-macos'
 export GH_HOST=github.com
 [[ $(uname -s) == Darwin && -t 0 ]] || { echo 'Run this from an interactive macOS Terminal.' >&2; exit 1; }
 command -v gh >/dev/null || { echo 'Install GitHub CLI and run gh auth login first.' >&2; exit 1; }
 gh auth status -h github.com >/dev/null 2>&1 || { echo 'Run gh auth login -h github.com first.' >&2; exit 1; }
-[[ $(gh repo view "$repo" --json isPrivate,viewerPermission --jq '[.isPrivate,.viewerPermission] | @tsv') == $'true\tADMIN' ]] ||
-    { echo 'The target must be private and you must be its administrator.' >&2; exit 1; }
+source "$(dirname "$0")/signing-target.sh"
 keys=(APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_TEAM_ID APPLE_ID APPLE_APP_SPECIFIC_PASSWORD)
-existing=$(gh secret list -R "$repo" --json name --jq '.[].name')
+existing=$(signing_secret list --json name --jq '.[].name')
 echo "GitHub Actions signing for $repo"
 missing=0
 for k in "${keys[@]}"; do
@@ -22,7 +20,7 @@ if [[ $missing == 0 && ${1:-} != --replace ]]; then
     echo 'All five names are present. Use --replace only to rotate credentials.'
     exit 0
 fi
-echo 'This updates all five repository Actions secrets. No release is started.'
+echo 'This updates all five Apple signing secrets. No release is started.'
 echo 'Use a password-protected Developer ID Application .p12 containing its private key.'
 echo 'Never enter your Apple Account password. Use an app-specific password.'
 read -r -p 'Continue? [y/N] ' reply
@@ -40,11 +38,11 @@ read -r -p 'Apple Account email: ' account
 read -r -s -p 'App-specific password: ' apppass
 echo
 [[ "$account" == *@* && -n "$apppass" ]] || exit 1
-/usr/bin/base64 -i "$p12" | tr -d '\r\n' | gh secret set APPLE_CERTIFICATE_BASE64 -R "$repo"
-printf '%s' "$certpass" | gh secret set APPLE_CERTIFICATE_PASSWORD -R "$repo"
+/usr/bin/base64 -i "$p12" | tr -d '\r\n' | signing_secret set APPLE_CERTIFICATE_BASE64
+printf '%s' "$certpass" | signing_secret set APPLE_CERTIFICATE_PASSWORD
 unset certpass
-printf '%s' "$team"     | gh secret set APPLE_TEAM_ID -R "$repo"
-printf '%s' "$account"  | gh secret set APPLE_ID -R "$repo"
-printf '%s' "$apppass"  | gh secret set APPLE_APP_SPECIFIC_PASSWORD -R "$repo"
+printf '%s' "$team"     | signing_secret set APPLE_TEAM_ID
+printf '%s' "$account"  | signing_secret set APPLE_ID
+printf '%s' "$apppass"  | signing_secret set APPLE_APP_SPECIFIC_PASSWORD
 unset apppass
 echo 'Configuration saved. The signing job will validate the identity and Apple credentials.'

@@ -13,7 +13,7 @@ struct Installation: Decodable {
 @MainActor
 final class Controller: ObservableObject {
     static let shared = Controller()
-    static let project = "https://github.com/iamdevlinph/mongil-star-dive-macos"
+    static let project = UpdatePolicy.project
     static let releases = URL(string: project + "/releases")!
     static let data = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Mongil Launcher", isDirectory: true)

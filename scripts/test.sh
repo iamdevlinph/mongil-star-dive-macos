@@ -12,7 +12,7 @@ echo "02c3e40c6a94189b2639f66cc5cefc12f3c9974bea55f32c10cb8a6e44509ffd  $work/Gr
 cc -std=c11 -Wall -Werror Probe/test-graphics.c -o "$work/test-graphics"
 "$work/test-graphics"
 echo 'All eight simulated D3D11 paths passed.'
-for file in scripts/*.sh; do bash -n "$file"; done
+for file in scripts/*.sh Tests/*.sh; do bash -n "$file"; done
 perl -c Resources/Launcher.pl
 PROBE="$work/GraphicsCheck.exe" perl Tests/settings.pl
 if [[ $(uname) == Linux ]]; then

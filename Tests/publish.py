@@ -1,4 +1,4 @@
-"""Exercise the private release checks against a disposable, offline CLI stand-in."""
+"""Exercise release checks against a disposable, offline CLI stand-in."""
 from pathlib import Path
 import os, tempfile, shutil, hashlib, subprocess, unittest
 
@@ -40,7 +40,8 @@ elif command=='gh':
     elif '/releases/tags/' in route:
         print('false')
     elif route=='repos/iamdevlinph/mongil-star-dive-macos':
-        print('false' if mode=='public' else 'true')
+        info={'id':99 if mode=='wrong-id' else 1514564501,'private':mode!='public'}
+        print(info[a[-1].lstrip('.')])
     else: sys.exit(2)
 '''
 
@@ -65,15 +66,31 @@ class Release(unittest.TestCase):
                 f.write_text('#!/usr/bin/python3\n'+fake)
                 f.chmod(0o755)
             env=dict(PATH=str(p/'bin')+':/usr/bin:/bin', CASE=case, GITHUB_SHA=commit,
-                     GITHUB_ACTIONS='true', GITHUB_REPOSITORY=repo, GITHUB_REF='refs/heads/main')
+                     GITHUB_ACTIONS='true', GITHUB_REPOSITORY=repo, GITHUB_REF='refs/heads/main',
+                     GITHUB_EVENT_NAME='workflow_dispatch' if case=='public' else 'push',
+                     GITHUB_ACTOR='iamdevlinph', GITHUB_TRIGGERING_ACTOR='iamdevlinph', RUNNER_ENVIRONMENT='github-hosted')
+            overrides={
+                'fork':('GITHUB_REPOSITORY','other/mongil-star-dive-macos'),
+                'branch':('GITHUB_REF','refs/heads/test'),
+                'actor':('GITHUB_ACTOR','other'),
+                'retry':('GITHUB_TRIGGERING_ACTOR','other'),
+                'pr':('GITHUB_EVENT_NAME','pull_request'),
+                'runner':('RUNNER_ENVIRONMENT','self-hosted')
+            }
+            if case in overrides:
+                key,value=overrides[case]
+                env[key]=value
             result=subprocess.run(['/bin/bash','scripts/publish.sh','--publish'],cwd=p,env=env,capture_output=True)
-            self.assertEqual(result.returncode==0,case=='ok',result.stderr)
-            self.assertEqual((p/'draft').exists(),case in ('ok','corrupt','bad-feed'))
-            self.assertEqual((p/'published').exists(),case=='ok')
+            self.assertEqual(result.returncode==0,case in ('ok','public'),result.stderr)
+            self.assertEqual((p/'draft').exists(),case in ('ok','public','corrupt','bad-feed'))
+            self.assertEqual((p/'published').exists(),case in ('ok','public'))
 
     def test_checksums(self): self.simulate('corrupt')
     def test_stale_commit(self): self.simulate('stale')
-    def test_private_only(self): self.simulate('public')
+    def test_public(self): self.simulate('public')
+    def test_untrusted_targets(self):
+        for case in ['fork','branch','wrong-id','actor','retry','pr','runner']:
+            with self.subTest(case=case): self.simulate(case)
     def test_duplicated_draft(self): self.simulate('duplicate')
     def test_existing_tag(self): self.simulate('tag')
     def test_gatekeeper(self): self.simulate('rejected')

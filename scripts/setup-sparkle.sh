@@ -3,13 +3,11 @@
 set +x
 set -euo pipefail
 umask 077
-repo=iamdevlinph/mongil-star-dive-macos
 account=ph.devlin.MongilLauncher
 [[ $(uname -s) == Darwin ]] || { echo "Run on a Mac with a login Keychain." >&2; exit 1; }
-[[ $(gh api user --jq .login) == iamdevlinph ]] || { echo "Sign in to GitHub CLI as the project owner." >&2; exit 1; }
-[[ $(gh api "repos/$repo" --jq '.private and .permissions.admin') == true ]] || { echo "Check the private repository and admin access." >&2; exit 1; }
+source "$(dirname "$0")/signing-target.sh"
 existing=$(gh variable list --repo "$repo" --json name,value --jq '.[] | select(.name == "SPARKLE_PUBLIC_KEY") | .value')
-names=$(gh secret list --repo "$repo" --json name --jq '.[].name')
+names=$(signing_secret list --json name --jq '.[].name')
 if grep -Fxq SPARKLE_PRIVATE_KEY <<< "$names"; then
     [[ -n "$existing" ]] || { echo "Existing secret has no public key. Check repository settings." >&2; exit 1; }
     echo "Sparkle is already configured. No keys changed."
@@ -38,5 +36,5 @@ test -s "$tmp/key"
 if [[ -z "$existing" ]]; then
     gh variable set SPARKLE_PUBLIC_KEY --repo "$repo" --body "$public"
 fi
-gh secret set SPARKLE_PRIVATE_KEY --repo "$repo" < "$tmp/key"
+signing_secret set SPARKLE_PRIVATE_KEY < "$tmp/key"
 echo "Sparkle is configured. Keep an encrypted backup of the Mongil Launcher signing key in your login Keychain."

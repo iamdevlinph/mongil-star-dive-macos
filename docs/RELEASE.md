@@ -1,4 +1,4 @@
-# Building a signed private DMG
+# Building and releasing Mongil Launcher
 
 A local test image, a locally signed image and a signed GitHub release all use the same SwiftUI source. Only the last option publishes a release. The Apple flows send a ZIP of the app and the final disk image to Apple's notarization service. Neither submission contains your Wine profile, game files or credentials.
 
@@ -6,9 +6,9 @@ A local test image, a locally signed image and a signed GitHub release all use t
 
 | Goal | From the repository root | Result |
 | --- | --- | --- |
-| Test on this Mac | `bash scripts/local.sh` or double-click Build Local.command | `dist/Mongil-Launcher-0.3.1-local-test.dmg` with an ad hoc signature |
-| Sign on this Mac | Set up the Keychain profile below, then `NOTARY_PROFILE=mongil-notary bash scripts/local.sh signed` | `dist/Mongil-Launcher-0.3.1.dmg` and `dist/SHA256SUMS` |
-| Release to the private repo | Configure secrets, then start the [signed workflow](https://github.com/iamdevlinph/mongil-star-dive-macos/actions/workflows/release.yml) | A private release with the DMG, Sparkle ZIP, signed appcast and SHA256SUMS |
+| Test on this Mac | `bash scripts/local.sh` or double-click Build Local.command | `dist/Mongil-Launcher-0.4.0-local-test.dmg` with an ad hoc signature |
+| Sign on this Mac | Set up the Keychain profile below, then `NOTARY_PROFILE=mongil-notary bash scripts/local.sh signed` | `dist/Mongil-Launcher-0.4.0.dmg` and `dist/SHA256SUMS` |
+| Release via GitHub Actions | Configure secrets, then start the [signed workflow](https://github.com/iamdevlinph/mongil-star-dive-macos/actions/workflows/release.yml) | A release with the DMG, Sparkle ZIP, signed appcast and SHA256SUMS |
 
 ## Requirements for Apple signing
 
@@ -27,55 +27,74 @@ xcrun --find stapler
 
 The first command should list a valid Developer ID Application identity. If it is missing, look in Keychain Access → My Certificates and confirm the certificate expands to show its private key. Never post the key, .p12 file, passwords, private keychain or secret values in an issue or chat.
 
-## Private GitHub release
+## GitHub signing configuration
 
-1. Use the private [iamdevlinph/mongil-star-dive-macos](https://github.com/iamdevlinph/mongil-star-dive-macos) checkout. Review release code and restrict repository write access before adding credentials. The workflow is pinned to that repository and main. GitHub Actions must allow the pinned checkout action and the release job's `contents: write` permission.
-2. Use GitHub CLI as repository administrator. If needed run `gh auth login -h github.com`. To reuse a Developer ID Application certificate, export the identity including the private key from Keychain Access as a password-protected .p12 **outside the repository**. Keep the export password and app-specific password in your password manager.
-3. Run the setup helper from an interactive Mac terminal. It shows missing names, requests confirmation, opens a file picker and prompts locally. It extracts the team ID from the certificate, then sends the five secret values directly to this repository using GitHub CLI. It does not start a release.
+The release workflow accepts pushes and manual runs by the owner on `main` in the original repository. Pull requests run read-only CI without signing secrets. Keep write access restricted and review workflows, scripts and dependencies before merging. The repository needs to allow the pinned checkout action and the release job's `contents: write` permission.
+
+### When changing visibility
+
+1. Confirm the signed release is the latest stable version. Check repository history, old Actions logs, screenshots, tags, drafts and earlier releases before changing visibility. The DMG is the upgrade path from private builds. The new feed needs public downloads.
+2. Once public, check [Verify public downloads](https://github.com/iamdevlinph/mongil-star-dive-macos/actions/workflows/public.yml). The workflow listens for the GitHub `public` event and can also run manually on main. Allow time for the download links to propagate. Resolve failures before announcing the release. Keep the latest release, its source tag, feed and ZIP accessible.
+3. Protect `main` against force pushes and deletion. Require the **tests** and **mac** checks for pull requests. Review Actions permissions and require approval of workflows from external contributors. Restrict who can push to the screenshots branch.
+4. Create the [macos-release environment](https://github.com/iamdevlinph/mongil-star-dive-macos/settings/environments) and allow deployments from the `main` branch only. Use the signing helpers below on the original signing Mac to populate the environment from your existing certificate and Sparkle key. Confirm the six names under the environment, then remove the duplicate repository-level secrets once the backups and environment are verified. A repository-level secret remains available outside the environment until removed. Keep the public key as a repository variable.
+5. Before promoting a build for general use, complete the [manual tests](#manual-tests) and resolve any platform or publisher concerns.
+
+### Credentials
+
+Use GitHub CLI as the owner. Export the Developer ID Application identity including its private key as a password-protected .p12 outside the checkout. The helper checks the repository ID and administrator access. It targets repository secrets while private and the **macos-release** environment once public. It never transfers existing secrets from GitHub.
 
 ```bash
 git pull --ff-only
 bash scripts/configure-signing.sh
 bash scripts/configure-signing.sh --check
+bash scripts/setup-sparkle.sh
 ```
 
-If all five names already exist, the helper leaves them alone. Use `--replace` only for a deliberate rotation. If only some are present, confirming the setup replaces the entire set. The check validates presence only. The signing job verifies the identity and Apple service credentials.
+The Apple helper checks the five names first. Confirming the prompt with a partial set replaces all five values. Use `--replace` only for a deliberate rotation. The presence check cannot validate the certificate or Apple account. The signing job verifies those.
 
-| Repository Actions secret | Value |
+| Setting | Value |
 | --- | --- |
-| `APPLE_CERTIFICATE_BASE64` | Base64 of the password-protected Developer ID Application .p12, including the private key |
+| `APPLE_CERTIFICATE_BASE64` | Base64 of the password-protected Developer ID Application .p12 with private key |
 | `APPLE_CERTIFICATE_PASSWORD` | Export password |
 | `APPLE_TEAM_ID` | Ten-character Apple developer team ID |
 | `APPLE_ID` | Authorized Apple Account email |
 | `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password for notarization |
+| `SPARKLE_PRIVATE_KEY` | Signing seed from the existing Keychain entry, exported by the helper |
+| `SPARKLE_PUBLIC_KEY` | Public repository variable, shared by the launcher and release checks |
 
-The workflow reads **repository Actions secrets**. Secrets scoped to a different repository or solely to a GitHub environment are unavailable to this workflow. If the picker or OpenSSL cannot read the export, check its password, format and private key. You can also use [repository secret settings](https://github.com/iamdevlinph/mongil-star-dive-macos/settings/secrets/actions). Avoid showing the certificate or its base64 representation in Terminal.
+Keep the original Sparkle key for `ph.devlin.MongilLauncher` in the login Keychain with an encrypted backup. The setup helper checks the downloaded Sparkle tools and compares the local public key to the existing variable before exporting. If they differ, restore the original key. Do not generate a replacement to fix access. Never put secrets, key files, credentials or Keychain exports in commits, logs or issues.
 
-4. Configure Sparkle once from the maintainer Mac. This step is separate from the five Apple settings.
+## Release a new version
 
-```bash
-bash scripts/setup-sparkle.sh
-```
-
-The helper verifies the pinned Sparkle distribution, creates a signing key for `ph.devlin.MongilLauncher` in your login Keychain, and configures the **repository variable** `SPARKLE_PUBLIC_KEY` and **Actions secret** `SPARKLE_PRIVATE_KEY`. It leaves an existing pair alone. Keep a separate encrypted backup. An app update requires the same signing key. Never paste the private key into chat or commit it. See [Sparkle signing](https://sparkle-project.org/documentation/) for key management.
-
-5. When ready to sign and publish, run this once. A successful run publishes to the private [Releases page](https://github.com/iamdevlinph/mongil-star-dive-macos/releases).
+Update `VERSION`, the version in `Resources/Launcher.pl` and `docs/vX.Y.Z.md`. Keep the bundle ID, public key and installation root stable. Use **one** trigger. Either use the exact main-branch commit subject `Release vX.Y.Z` with the new version, or run **Actions → Signed macOS release → Run workflow → main** once the checks pass. The command-line equivalent is below.
 
 ```bash
 gh workflow run release.yml -R iamdevlinph/mongil-star-dive-macos --ref main
-gh run list -R iamdevlinph/mongil-star-dive-macos --workflow release.yml --event workflow_dispatch --limit 1
+gh run list -R iamdevlinph/mongil-star-dive-macos --workflow release.yml --limit 1
 ```
 
-Alternatively choose **Actions → Signed private DMG → Run workflow → main**. The release process also recognizes exact main-branch commit subjects `Release v0.3.1` and `Retry release v0.3.1` matched to VERSION. Use one trigger. Ordinary pushes and pull requests do not sign or publish.
+If Apple takes longer than the job timeout, check notarization history first. Inspect an existing draft or tag before retrying. A rerun or a `Retry release vX.Y.Z` commit must target the current main commit. The publisher refuses to overwrite any tag, draft or published release. Use a new version for a correction after publication.
 
-6. Check the run and the versioned assets. For a separate integrity check, download the DMG, ZIP, appcast.xml and SHA256SUMS into an empty folder and run the following.
+### Verification
 
-```bash
-shasum -a 256 -c SHA256SUMS
-codesign --verify --strict --verbose=2 Mongil-Launcher-0.3.1.dmg
-xcrun stapler validate Mongil-Launcher-0.3.1.dmg
-spctl --assess --type open --context context:primary-signature --verbose=4 Mongil-Launcher-0.3.1.dmg
-```
+1. Linux runs the simulation suite and publisher rejection cases. macOS compiles the app, checks the native window and tests file-in-use and Trash behavior with disposable data.
+2. A GitHub-hosted Mac signs the nested Sparkle helpers, framework and app with hardened runtime in a temporary keychain. Apple notarizes the zipped app and signed DMG separately. The job staples tickets and checks Gatekeeper.
+3. Sparkle signs the ZIP of the stapled app and the single-item appcast. The build checks the feed signature, bundle identity, version, notes, ZIP size and versioned URL. A second check uses the public key to verify the ZIP before extraction. It compares the app with the mounted disk image and tests real Sparkle discovery in a disposable older host via a loopback feed.
+4. The publisher downloads all four draft assets and requires an exact byte match. It rechecks main before publishing and verifies the resulting tag. The corresponding source is available from the same tag, including `Probe/graphics-check.c`, `Probe/build-probe.sh`, and build scripts.
+5. The public job fetches the latest appcast and SHA256SUMS plus versioned DMG and ZIP without a GitHub login. It repeats the asset checks and uses Sparkle's real public feed URL. This check runs after publication. If it fails, investigate the existing release before retrying. No test installs an update into a player's application.
+
+### Refreshing the approved Netmarble installer
+
+Run **Actions → Check upstream installers** on the owner's main branch. On Windows require a valid Authenticode chain and the expected Netmarble Corporation publisher. Inspect the signer and compare both SHA-256 results, ignoring hex case. The Mac job uses the launcher's own download and format checks. Neither job starts the installer. Review changes before updating `$installer_sha` in `Resources/Launcher.pl` and shipping a new signed launcher. Never approve a file based only on its filename, a user's cached copy or the presence of a certificate table.
+
+The Mac audit also reports Wine code signatures and Gatekeeper assessments. Review those results even when the workflow succeeds. The pinned Wine archive includes unsigned native code. The launcher and DMG tickets cannot certify that runtime. Revisit [Apple's network installer guidance](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow/) and third-party licenses before distributing a runtime.
+
+## Manual tests
+
+- Download using a browser on a clean Apple silicon account without GitHub CLI. Leave quarantine and all security protections in place. Verify setup progress, interruption and retry. Stop on any system or game warning.
+- Test sign-in, patching, a battle, quitting both programs and reopening Netmarble. Do not upload account screenshots or private logs.
+- Exercise a real Sparkle replacement from an older public-feed build when a newer release is available. Confirm the game profile and saves survive and the launcher waits for active sessions to end.
+- Use a disposable profile to check both uninstall choices and verify unrelated profiles remain intact.
 
 ## Sign locally instead
 
@@ -87,24 +106,5 @@ NOTARY_PROFILE=mongil-notary bash scripts/local.sh signed
 ```
 
 If you have multiple signing teams, set `APPLE_TEAM_ID` to select one. This path neither uploads signing credentials to GitHub nor creates a release. The app and image still go to Apple for notarization.
-
-## What the pipeline verifies
-
-1. Linux runs the probe assertions, settings tests, simulated lifecycle and publisher checks. The Mac job compiles with Swift, generates the icon, verifies resources, starts the window and exercises the Trash guard with disposable data.
-2. The signing job creates a temporary keychain on the hosted Mac, imports the selected Developer ID, signs the nested Sparkle helpers and framework followed by the app with Hardened Runtime and checks the timestamp. A cleanup trap restores the keychain list and removes temporary credentials.
-3. It submits the zipped app, waits for acceptance, staples the ticket, validates it and runs Gatekeeper assessment. It then builds the DMG with an Applications link, signs and notarizes the image, staples and checks it, mounts it read-only and verifies the app again.
-4. Sparkle signs the ZIP of the stapled app and the single-release feed. The job checks the upload target, bundle ID, version, ZIP URL and size, release notes and both signatures. It uploads the DMG, ZIP, appcast.xml and SHA256SUMS to a draft. All four assets must match the local files byte for byte before publication.
-5. After publication, a temporary older host asks Sparkle to discover the published update using the job's GitHub token. The check also retrieves the ZIP via the GitHub API and compares its bytes. A failure at this final step means the release is already published. Inspect it before taking action. This test never installs the update.
-
-The app uses Sparkle 2.11.0 from its [Swift package](https://github.com/sparkle-project/Sparkle/blob/2.11.0/Package.swift). For each check, the launcher requests the appcast asset from the private GitHub release API. It passes GitHub’s short-lived HTTPS redirect to Sparkle, which validates the signed XML. Only the expected GitHub asset hosts are accepted. If GitHub stops returning that redirect, users can still install the signed DMG through Tools → GitHub Releases. The appcast uses a versioned GitHub download URL. The request delegate checks that exact URL and substitutes the corresponding private API asset ID. External release notes and package installation are disabled. Updates use a separate authenticated session from the Wine installer.
-
-New Apple submissions can take time. If a job times out, check the notarization history before retrying. If upload verification fails, inspect any existing draft. The workflow refuses to overwrite drafts or tags. For a new version update `VERSION`, the version in `Resources/Launcher.pl`, and the matching `docs/vX.Y.Z.md` release notes. Keep published builds immutable.
-
-## Boundaries and release checklist
-
-- On a clean test account, verify installation, login, patching, one battle, quitting, a second launch and uninstall.
-- Verify the new app from a downloaded, quarantined copy on a second Mac. Keep macOS security protections intact. Stop on publisher or security warnings.
-- The release signature covers the launcher and DMG. The runtime is downloaded separately. Reassess the source, licensing, code signatures, notarization and publisher requirements before bundling or making the project public.
-- Keep the repository private for this build. Use GitHub CLI authentication for private Sparkle checks or a signed-in browser for manual DMG downloads. Keep the signed release ZIP and appcast together. No user token is bundled.
 
 Further reading includes [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), [custom notarization workflows](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow), [GitHub Actions secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets?tool=cli) and [GitHub CLI releases](https://cli.github.com/manual/gh_release_create).
