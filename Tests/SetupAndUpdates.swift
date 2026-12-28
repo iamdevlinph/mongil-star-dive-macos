@@ -18,28 +18,19 @@ struct Checks {
         for line in ["", "@download\tother\tdownloaded\t0", "@download\twine\tdownloaded\t-1", "@download\tx64\tinvalid\t1"] {
             precondition(SetupDownload(event: line) == nil)
         }
-        let metadata = """
-        {"tag_name":"v1.4.3","draft":false,"prerelease":false,
-         "assets":[{"id":121,"name":"appcast.xml","state":"uploaded","url":"https://example.com/fake"},
-                   {"id":122,"name":"Mongil-Launcher-1.4.3.zip","state":"uploaded"},
-                   {"id":123,"name":"Netmarble.zip","state":"uploaded"}]}
-        """
-        let r = try PrivateRelease(metadata: Data(metadata.utf8))
-        precondition(r.feed.absoluteString == "https://api.github.com/repos/iamdevlinph/mongil-star-dive-macos/releases/assets/121")
-        let mutable = NSMutableURLRequest(url: r.enclosure)
-        mutable.setValue("test", forHTTPHeaderField: "Authorization")
-        r.prepare(mutable, token: "fixture")
-        precondition(mutable.url?.absoluteString == PrivateRelease.api + "/assets/122")
-        precondition(mutable.value(forHTTPHeaderField: "Authorization") == "Bearer fixture")
-        precondition(mutable.value(forHTTPHeaderField: "Accept") == "application/octet-stream")
-        mutable.url = URL(string: "https://example.com/wrong.zip")
-        r.prepare(mutable, token: "fixture")
-        precondition(mutable.value(forHTTPHeaderField: "Authorization") == nil)
-        for (old, bad) in [("v1.4.3","no"), ("false","true"), ("appcast.xml","appcast.json"),
-                           ("uploaded","new"), ("Mongil-Launcher-","Other-"), ("121","-1")] {
-            let bytes = Data(metadata.replacingOccurrences(of: old, with: bad).utf8)
-            precondition((try? PrivateRelease(metadata: bytes)) == nil)
+        let current = "https://github.com/iamdevlinph/mongil-star-dive-macos/releases"
+        precondition(UpdatePolicy.feed == current + "/latest/download/appcast.xml")
+        let zip = current + "/download/v1.4.3/Mongil-Launcher-1.4.3.zip"
+        precondition(UpdatePolicy.accepts(URL(string: zip), version: "1.4.3"))
+        for bad in [zip + "?token=abc", zip + "#other", zip.replacingOccurrences(of: "iamdevlinph", with: "another"),
+                    zip.replacingOccurrences(of: "https:", with: "http:"),
+                    zip.replacingOccurrences(of: "Mongil-Launcher", with: "Netmarble"),
+                    zip.replacingOccurrences(of: "v1.4.3", with: "v1.4.2")] {
+            precondition(!UpdatePolicy.accepts(URL(string: bad), version: "1.4.3"))
         }
-        print("Per-item progress, private release selection and credential scoping passed.")
+        for version in ["", "1..2", "1.2", "1.a.3", "1.2.3.4", "1.2.3/other"] {
+            precondition(!UpdatePolicy.accepts(URL(string: zip.replacingOccurrences(of: "1.4.3", with: version)), version: version))
+        }
+        print("Per-item progress and public launcher update policy passed.")
     }
 }

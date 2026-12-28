@@ -23,6 +23,8 @@ HOME="$work/home" /usr/bin/perl "$r/Launcher.pl" --status > "$work/state.json"
 [[ ! -e "$work/home/Library/Application Support/Mongil Launcher" ]]
 [[ -s "$r/Sparkle-LICENSE.txt" && -s "$app/Contents/Frameworks/Sparkle.framework/Sparkle" ]]
 [[ -s "$r/Icon.icns" && -s "$r/GraphicsCheck.exe" ]]
+cmp LICENSE "$r/LICENSE"
+cmp THIRD_PARTY.md "$r/THIRD_PARTY.md"
 echo 'Mounted app, code signature, arm64 slice, resources and clean startup state verified.'
 if [[ "${2:-}" == release ]]; then
     xcrun stapler validate "$app"

@@ -6,14 +6,14 @@ on:
       - '.github/workflows/screenshots.yml'
       - 'Tests/Capture.swift.txt'
       - 'Tests/LiveFeed.swift'
-      - 'Sources/PrivateRelease.swift'
+      - 'Sources/UpdatePolicy.swift'
 permissions:
   contents: write
 jobs:
   gallery:
-    if: ${{ !contains(github.event.head_commit.message, '[verify') && github.repository == 'iamdevlinph/mongil-star-dive-macos' && github.event.repository.private && github.ref == 'refs/heads/screenshots' }}
+    if: ${{ github.repository == 'iamdevlinph/mongil-star-dive-macos' && github.actor == 'iamdevlinph' && github.ref == 'refs/heads/screenshots' }}
     runs-on: macos-15
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - name: Render the unchanged SwiftUI views using sample state
@@ -23,17 +23,24 @@ jobs:
           version=$(cat VERSION)
           export GALLERY_PATH="$PWD/Screenshots/v$version"
           mkdir -p "$GALLERY_PATH" "$RUNNER_TEMP/gallery"
-          cp -R Sources scripts Resources Probe VERSION "$RUNNER_TEMP/gallery/"
+          cp -R Sources scripts Resources Probe Tests docs VERSION LICENSE THIRD_PARTY.md "$RUNNER_TEMP/gallery/"
           cat Tests/Capture.swift.txt >> "$RUNNER_TEMP/gallery/Sources/Controller.swift"
           cd "$RUNNER_TEMP/gallery"
           sed -i '' 's/\.onAppear { model\.refresh() }/.onAppear { model.captureGallery() }/' Sources/Launcher.swift
           grep -Fq '.onAppear { model.captureGallery() }' Sources/Launcher.swift
+          export SPARKLE_PRIVATE_KEY=$(openssl rand -base64 32)
+          export SPARKLE_PUBLIC_KEY=$(xcrun swift -e 'import CryptoKit; import Foundation; let k = try! Curve25519.Signing.PrivateKey(rawRepresentation: Data(base64Encoded: ProcessInfo.processInfo.environment["SPARKLE_PRIVATE_KEY"]!)!); print(k.publicKey.rawRepresentation.base64EncodedString())')
           bash scripts/build.sh
           "dist/Mongil Launcher.app/Contents/MacOS/MongilLauncher"
           for state in first-launch preparing installed session; do
             test -s "$GALLERY_PATH/$state.png"
             sips -g pixelWidth -g pixelHeight "$GALLERY_PATH/$state.png"
           done
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/SetupDownload.swift Sources/UpdatePolicy.swift Tests/SetupAndUpdates.swift -o "$RUNNER_TEMP/test-models"
+          "$RUNNER_TEMP/test-models"
+          ditto -c -k --keepParent "dist/Mongil Launcher.app" "dist/Mongil-Launcher-$version.zip"
+          bash scripts/sign-updates.sh
+          bash Tests/live-feed.sh staged
       - name: Save just the PNGs on this branch
         shell: bash
         run: |
@@ -46,69 +53,10 @@ jobs:
             git push origin HEAD:refs/heads/screenshots
           fi
 
-  verify-downloads:
-    if: contains(github.event.head_commit.message, '[verify downloads]') && github.repository == 'iamdevlinph/mongil-star-dive-macos' && github.event.repository.private
+  preflight:
+    runs-on: ubuntu-24.04
+    environment: ${{ !github.event.repository.private && 'macos-release' || '' }}
     permissions:
       contents: read
-    runs-on: macos-15
-    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - name: Test the production HTTPS downloader with disposable storage
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd Resources
-          sed '/^exit run() unless caller;$/,$d' Launcher.pl > CheckDownloads.pl
-          cat >> CheckDownloads.pl <<'PERL'
-          umask 0077;
-          $plain=1;
-          $|=1;
-          $temp = tempdir('assets-XXXXXXXX',TMPDIR=>1,CLEANUP=>1);
-          $cache=safe_dir($temp,"$temp/cache");
-          for my $item (qw(x86 x64 wine)) {
-              my $file = pinned($item);
-              die "Download missing" unless -s $file;
-              if ($item eq 'wine') {
-                  my $layout = small_output("$system/tar",'-tf',$file);
-                  die "Unexpected Wine layout" unless index($layout,'local-wine-12.0-rc3-dxmt-0.81-1936ca18/bin/wine')>=0;
-                  print "Wine directory layout matches.\n";
-              }
-              unlink $file;
-          }
-          my $exe="$temp/netmarble.exe";
-          my $reason=download($publisher,$exe,'netmarble');
-          die "Netmarble download failed: $reason" if $reason;
-          die "Not the expected installer format" unless is_installer($exe);
-          print "Netmarble HTTPS and Windows installer format checks passed.\n";
-          PERL
-          /usr/bin/perl CheckDownloads.pl
-
-  verify-updates:
-    if: contains(github.event.head_commit.message, '[verify updates]') && github.repository == 'iamdevlinph/mongil-star-dive-macos' && github.event.repository.private
-    permissions:
-      contents: read
-    runs-on: macos-15
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - name: Compile launcher and test native status logic
-        env:
-          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
-        run: |
-          bash scripts/build.sh
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/SetupDownload.swift Sources/PrivateRelease.swift Tests/SetupAndUpdates.swift -o "$RUNNER_TEMP/test-models"
-          "$RUNNER_TEMP/test-models"
-      - name: Exercise the signed private feed from an older host
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          release=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
-          echo "${release#v}" > VERSION
-          gh release download "$release" --repo "$GITHUB_REPOSITORY" -p "Mongil-Launcher-$(cat VERSION).zip" -D dist
-          bash Tests/live-feed.sh
+      - run: echo "Runner accepted the visibility-aware environment."

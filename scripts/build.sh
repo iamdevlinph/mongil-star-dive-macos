@@ -27,6 +27,8 @@ cat > "$c/Info.plist" <<PLIST
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSDownloadsFolderUsageDescription</key><string>Read a Netmarble installer you select if its automatic download fails.</string>
+<key>NSHumanReadableCopyright</key><string>Copyright © 2026 Devlin Pajaron. GNU GPL version 3.</string>
+<key>SUFeedURL</key><string>https://github.com/iamdevlinph/mongil-star-dive-macos/releases/latest/download/appcast.xml</string>
 <key>SUEnableAutomaticChecks</key><false/>
 <key>SUAllowsAutomaticUpdates</key><false/>
 <key>SUAutomaticallyUpdate</key><false/>
@@ -51,7 +53,7 @@ ditto "$framework" "$c/Frameworks/Sparkle.framework"
 cp .build/sparkle/LICENSE "$c/Resources/Sparkle-LICENSE.txt"
 xcrun swift scripts/icon.swift "$work/Icon.iconset"
 iconutil --convert icns "$work/Icon.iconset" -o "$c/Resources/Icon.icns"
-cp Resources/Launcher.pl Resources/MongilStorage.pm "$c/Resources/"
+cp LICENSE THIRD_PARTY.md Resources/Launcher.pl Resources/MongilStorage.pm "$c/Resources/"
 /usr/bin/base64 -D -i Probe/GraphicsCheck.b64 -o "$c/Resources/GraphicsCheck.exe"
 echo "02c3e40c6a94189b2639f66cc5cefc12f3c9974bea55f32c10cb8a6e44509ffd  $c/Resources/GraphicsCheck.exe" | shasum -a 256 -c -
 xcrun swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos15.0 -F "$c/Frameworks" -framework Sparkle \

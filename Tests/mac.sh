@@ -25,6 +25,6 @@ HOME="$home" /usr/bin/perl "$controller" --trash-data
 [[ ! -e "$data" ]]
 echo 'macOS protected open files and trashed the idle test installation.'
 xcrun swift Tests/open-window.swift "$PWD/dist/Mongil Launcher.app"
-xcrun swiftc -swift-version 5 -parse-as-library Sources/SetupDownload.swift Sources/PrivateRelease.swift \
+xcrun swiftc -swift-version 5 -parse-as-library Sources/SetupDownload.swift Sources/UpdatePolicy.swift \
     Tests/SetupAndUpdates.swift -o "$work/test-setup-and-updates"
 "$work/test-setup-and-updates"

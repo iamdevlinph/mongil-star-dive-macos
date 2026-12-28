@@ -100,6 +100,9 @@ private struct LauncherWindow: View {
                 } else {
                     HStack(spacing: 14) {
                         mainAction
+                        if installation.state == "empty" || installation.state == "partial" {
+                            Link("Review downloads", destination: URL(string: Controller.project + "#runtime-and-downloads")!)
+                        }
                         if installation.hasData {
                             Button("Show data folder") { model.reveal() }.controlSize(.large)
                         }
@@ -178,8 +181,8 @@ private struct LauncherWindow: View {
         switch installation.state {
         case "game": return "Open Netmarble to check for patches and launch the game. Sign in only inside the official launcher."
         case "launcher": return "Choose MONGIL in Netmarble. Keep the default C: location so the game stays inside the managed folder."
-        case "partial": return "Setup can resume from the last completed step. Existing files will be checked first."
-        case "empty": return "Setup downloads Wine, DXMT, Visual C++ and the Netmarble installer. You’ll install and play MONGIL in Netmarble. Allow 50 GB plus room for patches."
+        case "partial": return "Setup checks existing files before resuming. The separate Wine runtime includes unsigned code and runs with your Mac permissions."
+        case "empty": return "Allow 50 GB plus room for patches. Setup downloads Wine, DXMT, Visual C++ and Netmarble. The separate Wine runtime includes unsigned code and runs with your Mac permissions."
         default: return "Looking in Application Support."
         }
     }

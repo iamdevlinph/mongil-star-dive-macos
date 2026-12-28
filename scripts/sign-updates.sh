@@ -47,6 +47,8 @@ def require(ok, message):
 
 require(app.get("SUPublicEDKey") == os.environ["SPARKLE_PUBLIC_KEY"], "Wrong public key in app")
 require(app.get("CFBundleIdentifier") == "ph.devlin.MongilLauncher", "Wrong update target")
+require(app.get("SUFeedURL") == f"{releases}/latest/download/appcast.xml", "Unexpected Sparkle feed URL")
+require(app.get("CFBundleVersion") == app.get("CFBundleShortVersionString") == version, "Wrong app version")
 require(app.get("SUAllowsPackageUpdates") is False, "Unexpected package updates")
 for flag in ("SURequireSignedFeed", "SURequireFeedBundleIdentifier", "SUVerifyUpdateBeforeExtraction"):
     require(app.get(flag) is True, f"Missing or disabled {flag} in app")
