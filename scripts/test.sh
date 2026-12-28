@@ -13,10 +13,8 @@ cc -std=c11 -Wall -Werror Probe/test-graphics.c -o "$work/test-graphics"
 "$work/test-graphics"
 echo 'All eight simulated D3D11 paths passed.'
 for file in scripts/*.sh; do bash -n "$file"; done
-if [[ -f Resources/Launcher.pl ]]; then
-    perl -c Resources/Launcher.pl
-    PROBE="$work/GraphicsCheck.exe" perl Tests/settings.pl
-    if [[ $(uname) == Linux ]]; then
-        PROBE="$work/GraphicsCheck.exe" python3 Tests/integration.py -v
-    fi
+perl -c Resources/Launcher.pl
+PROBE="$work/GraphicsCheck.exe" perl Tests/settings.pl
+if [[ $(uname) == Linux ]]; then
+    PROBE="$work/GraphicsCheck.exe" python3 Tests/integration.py -v
 fi
