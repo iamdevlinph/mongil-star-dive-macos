@@ -32,18 +32,3 @@ jobs:
           bash scripts/smoke.sh "dist/Mongil-Launcher-$(cat VERSION)-local-test.dmg"
       - name: Exercise macOS storage guards and launch window
         run: bash Tests/mac.sh
-      - name: Check release configuration without signing
-        if: github.event_name == 'push' && github.repository == 'iamdevlinph/mongil-star-dive-macos' && github.event.repository.private
-        env:
-          SIGNING_READY: >-
-            ${{ secrets.APPLE_CERTIFICATE_BASE64 != '' &&
-                secrets.APPLE_CERTIFICATE_PASSWORD != '' &&
-                secrets.APPLE_TEAM_ID != '' &&
-                secrets.APPLE_ID != '' &&
-                secrets.APPLE_APP_SPECIFIC_PASSWORD != '' }}
-        run: |
-          if [[ "$SIGNING_READY" == true ]]; then
-            echo "All five signing settings are present. Credentials were not used."
-          else
-            echo "Signing setup incomplete. Run bash scripts/configure-signing.sh on your Mac for a private release."
-          fi

@@ -1,4 +1,4 @@
-# Private Mac launcher engine. Executed only from the signed app resources.
+# Mongil Launcher setup and session helper. SPDX-License-Identifier: GPL-3.0-only
 use strict;
 use warnings;
 use 5.020;

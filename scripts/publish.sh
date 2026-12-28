@@ -1,10 +1,12 @@
 #!/bin/bash
-# Only the private main-branch release workflow can upload a signed build.
+# Only the owner's main-branch release workflow can upload a signed build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=iamdevlinph/mongil-star-dive-macos
 [[ ${GITHUB_REPOSITORY:-} == "$repo" && ${GITHUB_REF:-} == refs/heads/main &&
-   ${GITHUB_ACTIONS:-} == true && ${GITHUB_SHA:-} == "$(git rev-parse HEAD)" ]] || exit 1
+   ${GITHUB_ACTOR:-} == iamdevlinph && ${GITHUB_TRIGGERING_ACTOR:-} == iamdevlinph &&
+   ( ${GITHUB_EVENT_NAME:-} == push || ${GITHUB_EVENT_NAME:-} == workflow_dispatch ) &&
+   ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_ACTIONS:-} == true && ${GITHUB_SHA:-} == "$(git rev-parse HEAD)" ]] || exit 1
 version=$(cat VERSION)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 tag="v$version"
@@ -13,7 +15,7 @@ archive="Mongil-Launcher-$version.zip"
 [[ -s "docs/$tag.md" ]] || exit 1
 export GH_HOST=github.com
 guard_target() {
-    [[ $(gh api "repos/$repo" --jq .private) == true ]] || { echo 'Expected a private repository.' >&2; exit 1; }
+    [[ $(gh api "repos/$repo" --jq .id) == 1514564501 ]] || { echo 'Expected the original repository.' >&2; exit 1; }
     [[ $(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha) == "$GITHUB_SHA" ]] ||
         { echo 'Main has moved. Review the new commit before releasing.' >&2; exit 1; }
 }
