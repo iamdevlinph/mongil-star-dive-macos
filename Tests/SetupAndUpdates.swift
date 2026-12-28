@@ -28,11 +28,12 @@ struct Checks {
         precondition(r.feed.absoluteString == "https://api.github.com/repos/iamdevlinph/mongil-star-dive-macos/releases/assets/121")
         let mutable = NSMutableURLRequest(url: r.enclosure)
         mutable.setValue("test", forHTTPHeaderField: "Authorization")
-        r.prepare(mutable)
+        r.prepare(mutable, token: "fixture")
         precondition(mutable.url?.absoluteString == PrivateRelease.api + "/assets/122")
-        precondition(mutable.value(forHTTPHeaderField: "Authorization") == "test")
+        precondition(mutable.value(forHTTPHeaderField: "Authorization") == "Bearer fixture")
+        precondition(mutable.value(forHTTPHeaderField: "Accept") == "application/octet-stream")
         mutable.url = URL(string: "https://example.com/wrong.zip")
-        r.prepare(mutable)
+        r.prepare(mutable, token: "fixture")
         precondition(mutable.value(forHTTPHeaderField: "Authorization") == nil)
         for (old, bad) in [("v1.4.3","no"), ("false","true"), ("appcast.xml","appcast.json"),
                            ("uploaded","new"), ("Mongil-Launcher-","Other-"), ("121","-1")] {

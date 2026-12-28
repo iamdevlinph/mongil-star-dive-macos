@@ -18,7 +18,7 @@ If setup stops, use **Finish Setup** to continue. For a complete reset, back up 
 
 ## Update Mongil Launcher
 
-For this first Sparkle release, replace the Mac app once using the signed DMG. Keep the existing data folder. Subsequent app releases can be installed from **Mongil Launcher → Check for Updates** or **Tools → Check for Updates**. To check each time the launcher opens, enable **Tools → Check for Launcher Updates on Launch**. The setting starts off. Sparkle asks before installing an update and replaces only the Mac application. Netmarble manages its own updates, login, game downloads, patches and play.
+If you have version 0.3.0 or earlier, replace the Mac app once using the latest signed DMG. Keep the existing data folder. Subsequent app releases can be installed from **Mongil Launcher → Check for Updates** or **Tools → Check for Updates**. To check each time the launcher opens, enable **Tools → Check for Launcher Updates on Launch**. The setting starts off. Sparkle asks before installing an update and replaces only the Mac application. Netmarble manages its own updates, login, game downloads, patches and play.
 
 Private update checks use the GitHub CLI account on your Mac with your permission. The app looks for `gh` in `/opt/homebrew/bin` or `/usr/local/bin`. Use `gh auth status --hostname github.com` to check the active account. It needs read access to the private repository. The app reads the CLI credential in memory, fetches release details from GitHub and restricts authenticated requests to the repo's release API. Credentials are excluded from the Wine environment and launcher reports. The signed appcast identifies the app and the signed update ZIP. No account token is bundled.
 

@@ -11,7 +11,7 @@ final class LauncherUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
     @Published private(set) var presenting = false
     let available = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") != nil
     private var attemptedLaunchCheck = false
-    private var release: PrivateRelease?
+    private var release: SignedFeed?
     private var started = false
     private lazy var controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
 
@@ -46,7 +46,7 @@ final class LauncherUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
             defer { checking = false }
             do {
                 let token = try await Task.detached { try Self.githubCredential() }.value
-                let current = try await PrivateRelease.latest(token: token)
+                let current = try await SignedFeed(token: token)
                 // A player may have clicked Start Setup or Open Netmarble while the API was loading.
                 guard !Controller.shared.busy, !background || automatic else { return }
                 release = current
@@ -57,7 +57,6 @@ final class LauncherUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
                 }
                 guard updater.canCheckForUpdates else { throw URLError(.resourceUnavailable) }
                 presenting = true
-                updater.httpHeaders = ["Accept": "application/octet-stream", "Authorization": "Bearer " + token]
                 if background { updater.checkForUpdatesInBackground() }
                 else { updater.checkForUpdates() }
             } catch {
@@ -103,7 +102,7 @@ final class LauncherUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
 
     func feedURLString(for updater: SPUUpdater) -> String? {
-        release?.feed.absoluteString ?? PrivateRelease.api + "/assets/0"
+        release?.url.absoluteString
     }
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
@@ -118,7 +117,6 @@ final class LauncherUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
-        updater.httpHeaders = nil
         release = nil
         presenting = false
     }

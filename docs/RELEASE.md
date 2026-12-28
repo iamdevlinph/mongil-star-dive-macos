@@ -6,8 +6,8 @@ A local test image, a locally signed image and a signed GitHub release all use t
 
 | Goal | From the repository root | Result |
 | --- | --- | --- |
-| Test on this Mac | `bash scripts/local.sh` or double-click Build Local.command | `dist/Mongil-Launcher-0.3.0-local-test.dmg` with an ad hoc signature |
-| Sign on this Mac | Set up the Keychain profile below, then `NOTARY_PROFILE=mongil-notary bash scripts/local.sh signed` | `dist/Mongil-Launcher-0.3.0.dmg` and `dist/SHA256SUMS` |
+| Test on this Mac | `bash scripts/local.sh` or double-click Build Local.command | `dist/Mongil-Launcher-0.3.1-local-test.dmg` with an ad hoc signature |
+| Sign on this Mac | Set up the Keychain profile below, then `NOTARY_PROFILE=mongil-notary bash scripts/local.sh signed` | `dist/Mongil-Launcher-0.3.1.dmg` and `dist/SHA256SUMS` |
 | Release to the private repo | Configure secrets, then start the [signed workflow](https://github.com/iamdevlinph/mongil-star-dive-macos/actions/workflows/release.yml) | A private release with the DMG, Sparkle ZIP, signed appcast and SHA256SUMS |
 
 ## Requirements for Apple signing
@@ -66,15 +66,15 @@ gh workflow run release.yml -R iamdevlinph/mongil-star-dive-macos --ref main
 gh run list -R iamdevlinph/mongil-star-dive-macos --workflow release.yml --event workflow_dispatch --limit 1
 ```
 
-Alternatively choose **Actions → Signed private DMG → Run workflow → main**. The release process also recognizes exact main-branch commit subjects `Release v0.3.0` and `Retry release v0.3.0` matched to VERSION. Use one trigger. Ordinary pushes and pull requests do not sign or publish.
+Alternatively choose **Actions → Signed private DMG → Run workflow → main**. The release process also recognizes exact main-branch commit subjects `Release v0.3.1` and `Retry release v0.3.1` matched to VERSION. Use one trigger. Ordinary pushes and pull requests do not sign or publish.
 
 6. Check the run and the versioned assets. For a separate integrity check, download the DMG, ZIP, appcast.xml and SHA256SUMS into an empty folder and run the following.
 
 ```bash
 shasum -a 256 -c SHA256SUMS
-codesign --verify --strict --verbose=2 Mongil-Launcher-0.3.0.dmg
-xcrun stapler validate Mongil-Launcher-0.3.0.dmg
-spctl --assess --type open --context context:primary-signature --verbose=4 Mongil-Launcher-0.3.0.dmg
+codesign --verify --strict --verbose=2 Mongil-Launcher-0.3.1.dmg
+xcrun stapler validate Mongil-Launcher-0.3.1.dmg
+spctl --assess --type open --context context:primary-signature --verbose=4 Mongil-Launcher-0.3.1.dmg
 ```
 
 ## Sign locally instead
@@ -96,7 +96,7 @@ If you have multiple signing teams, set `APPLE_TEAM_ID` to select one. This path
 4. Sparkle signs the ZIP of the stapled app and the single-release feed. The job checks the upload target, bundle ID, version, ZIP URL and size, release notes and both signatures. It uploads the DMG, ZIP, appcast.xml and SHA256SUMS to a draft. All four assets must match the local files byte for byte before publication.
 5. After publication, a temporary older host asks Sparkle to discover the published update using the job's GitHub token. The check also retrieves the ZIP via the GitHub API and compares its bytes. A failure at this final step means the release is already published. Inspect it before taking action. This test never installs the update.
 
-The app uses Sparkle 2.11.0 from its [Swift package](https://github.com/sparkle-project/Sparkle/blob/2.11.0/Package.swift). It resolves the private feed through the latest release API on each check. The appcast uses a versioned GitHub download URL. The request delegate checks that exact URL and substitutes the corresponding private API asset ID. External release notes and package installation are disabled. Updates use a separate authenticated session from the Wine installer.
+The app uses Sparkle 2.11.0 from its [Swift package](https://github.com/sparkle-project/Sparkle/blob/2.11.0/Package.swift). For each check, the launcher requests the appcast asset from the private GitHub release API. It passes GitHub’s short-lived HTTPS redirect to Sparkle, which validates the signed XML. Only the expected GitHub asset hosts are accepted. If GitHub stops returning that redirect, users can still install the signed DMG through Tools → GitHub Releases. The appcast uses a versioned GitHub download URL. The request delegate checks that exact URL and substitutes the corresponding private API asset ID. External release notes and package installation are disabled. Updates use a separate authenticated session from the Wine installer.
 
 New Apple submissions can take time. If a job times out, check the notarization history before retrying. If upload verification fails, inspect any existing draft. The workflow refuses to overwrite drafts or tags. For a new version update `VERSION`, the version in `Resources/Launcher.pl`, and the matching `docs/vX.Y.Z.md` release notes. Keep published builds immutable.
 
