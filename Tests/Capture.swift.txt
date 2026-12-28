@@ -1,11 +1,11 @@
 
 // Used only in a disposable build on the screenshots branch. No Wine processes,
-// authentication or real user files are needed to show these three states.
+// authentication or real user files are needed to show these four states.
 extension Controller {
     func captureGallery() {
         guard let dir = ProcessInfo.processInfo.environment["GALLERY_PATH"] else { exit(1) }
         let out = URL(fileURLWithPath: dir)
-        let states = ["first-launch", "installed", "session"]
+        let states = ["first-launch", "setup", "installed", "session"]
         install = Installation(state: "empty", free: 79)
         NSApp.activate(ignoringOtherApps: true)
         for (index, name) in states.enumerated() {
@@ -13,11 +13,13 @@ extension Controller {
                 guard let window = NSApp.windows.first(where: {
                     $0.isVisible && $0.frame.width > 760 && $0.frame.height > 460 &&
                     $0.contentView != nil && $0.title == "Mongil Launcher"
-                }), let content = window.contentView else {
+                }) else {
                     print("Missing main window")
                     exit(2)
                 }
-                window.displayIfNeeded()
+                let target = name == "setup" ? window.attachedSheet : window
+                guard let target, let content = target.contentView else { exit(6) }
+                target.displayIfNeeded()
                 let root = content.superview ?? content
                 let bounds = root.bounds
                 guard let rep = root.bitmapImageRepForCachingDisplay(in: bounds) else { exit(3) }
@@ -27,9 +29,12 @@ extension Controller {
                     try image.write(to: out.appendingPathComponent(name + ".png"))
                 } catch { exit(5) }
                 print("Saved \(name) • \(rep.pixelsWide) x \(rep.pixelsHigh)")
-                if index == 0 {
+                if name == "first-launch" {
+                    showSetup = true
+                } else if name == "setup" {
+                    showSetup = false
                     install = Installation(state: "game", engine: 1, report: 1, free: 79)
-                } else if index == 1 {
+                } else if name == "installed" {
                     busy = true
                     stage = 6
                     activity = "Netmarble session"

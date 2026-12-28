@@ -1,5 +1,5 @@
 #!/bin/bash
-# Local build for the current Mac. Opening a DMG never starts setup or imports data.
+# Local build for the current Mac. Opening the DMG does not start setup.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin && $(/usr/sbin/sysctl -n hw.optional.arm64) == 1 ]] || { echo 'Use an Apple silicon Mac.' >&2; exit 1; }
@@ -23,5 +23,5 @@ case "${1:-test}" in
         ;;
     *) exit 2 ;;
 esac
-echo 'Drag Mongil Launcher to Applications. Open it and choose Import v0.1.2 for the existing installation.'
+echo 'Drag Mongil Launcher to Applications. Open the app and choose Start Setup.'
 open "$image"

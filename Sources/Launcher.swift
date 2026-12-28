@@ -87,9 +87,7 @@ private struct LauncherWindow: View {
                 } else {
                     HStack(spacing: 14) {
                         mainAction
-                        if installation.state == "empty" {
-                            Button("New installation…") { model.showSetup = true }.controlSize(.large)
-                        } else if installation.hasData {
+                        if installation.hasData {
                             Button("Show data folder") { model.reveal() }.controlSize(.large)
                         }
                         Spacer()
@@ -139,7 +137,7 @@ private struct LauncherWindow: View {
         case "game": return "Game files found"
         case "launcher": return "Netmarble installed"
         case "partial": return "Finish setting up"
-        case "empty": return "Set up your installation"
+        case "empty": return "Ready to install"
         default: return "Checking installation…"
         }
     }
@@ -157,14 +155,14 @@ private struct LauncherWindow: View {
         case "game": return "Open Netmarble to check for patches and launch the game. Sign in only inside the official launcher."
         case "launcher": return "Choose MONGIL in Netmarble. Keep the default C: location so the game stays inside the managed folder."
         case "partial": return "Setup can resume from the last completed step. Existing files will be checked first."
-        case "empty": return "Already playing with v0.1.2? Move your existing installation here to keep your downloads and settings. You can also start fresh."
+        case "empty": return "Set up Wine and DirectX 11 in a private folder on your Mac. Then use the official Netmarble launcher to download MONGIL and play."
         default: return "Looking in Application Support."
         }
     }
 
     @ViewBuilder private var mainAction: some View {
         if installation.state == "empty" {
-            Button { model.importKit() } label: { Label("Import v0.1.2…", systemImage: "folder.badge.plus") }
+            Button { model.showSetup = true } label: { Label("Start Setup…", systemImage: "arrow.down.circle.fill") }
                 .buttonStyle(PrimaryButton())
         } else if installation.hasLauncher {
             Button { model.start("--open") } label: { Label("Open Netmarble", systemImage: "play.fill") }
@@ -193,15 +191,20 @@ private struct NewInstall: View {
     @ObservedObject var model: Controller
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
-            Text("Start a new installation").font(.title2.bold())
-            Text("Already have the working v0.1.2 kit? Cancel and import it instead.")
+            Text("Set up MONGIL on your Mac").font(.title2.bold())
+            Text("You’ll need an Apple silicon Mac with Rosetta, an internet connection and about 50 GB free, plus room for patches.")
             Divider()
-            Text("1. Download Wine + DXMT").font(.headline)
-            Text("Use the local-wine .tar.xz archive for build 1936ca18. This third-party runtime runs with your Mac account’s permissions. Its signature and support are separate from this app.")
-            Link("Open the runtime release on GitHub ↗", destination: Controller.engineURL)
-            Text("2. Select the downloaded archive").font(.headline)
-            Text("The launcher verifies its SHA-256, runs a graphics check and sets up Visual C++ and Netmarble inside a private Windows profile. Review all installer prompts. Allow at least 50 GB plus patch space.")
-            Text("If macOS or the game blocks a component, stop. Keep security protections enabled.").foregroundStyle(.secondary)
+            Text("1. Download Wine and DXMT").font(.headline)
+            Text("Wine runs the Windows launcher. DXMT handles graphics. The third-party runtime runs with your Mac account’s permissions. Only proceed if you trust its source.")
+            HStack(spacing: 16) {
+                Link("Download .tar.xz ↗", destination: Controller.engineArchive)
+                Link("View release on GitHub ↗", destination: Controller.engineURL)
+            }
+            Text("2. Choose the downloaded archive").font(.headline)
+            Text("Keep the archive compressed. We’ll verify it, create a private Windows profile, test graphics and install Visual C++ and Netmarble.")
+            Text("3. Install MONGIL in Netmarble").font(.headline)
+            Text("Sign in only inside Netmarble. Keep the default C: location so all game files stay together.")
+            Text("If macOS or the game blocks a component, stop and leave security protections enabled.").foregroundStyle(.secondary)
             HStack {
                 Button("Cancel") { model.showSetup = false }.keyboardShortcut(.cancelAction)
                 Spacer()

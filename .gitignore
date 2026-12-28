@@ -9,7 +9,7 @@ dist/
 xcuserdata/
 __pycache__/
 # Local installations, reports and user captures
-Mongil Data/
+Mongil Launcher/
 Bottle/
 WineHome/
 ShaderCache/

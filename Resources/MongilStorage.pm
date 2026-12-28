@@ -8,9 +8,9 @@ use Errno qw(ENOENT);
 use Exporter 'import';
 our @EXPORT_OK = qw(present owned_dir owned_file identity small_file children lock_test check_idle);
 my $lsof = '/usr/sbin/lsof';
-my $marker = "Mongil Mac Test / Phase 1 / 1936ca18\n";
-my $busy = "Quit MONGIL and Netmarble, then close the launcher test in Terminal.\nWait a few seconds and try again. Nothing has been moved.\n";
-my $unknown = "This folder does not match a known Mongil Mac Test installation.\nCheck its contents before trying again. Nothing has been moved.\n";
+my $marker = "ph.devlin.MongilLauncher / 1\n";
+my $busy = "Quit MONGIL and Netmarble.\nWait a few seconds and try again. Nothing has been moved.\n";
+my $unknown = "Unrecognized Mongil Launcher data folder.\nCheck its contents before trying again. Nothing has been moved.\n";
 
 sub marker_text { return $marker }
 sub present {
@@ -57,14 +57,19 @@ sub lock_test {
         my $p = "$base/$item";
         if ($item =~ /\A(?:Downloads|ShaderCache|WineHome|Temp|Bottle|Engine-1936ca18|work-[\w-]{8})\z/) {
             die $unknown unless owned_dir($p);
-        } elsif ($item =~ /\A(?:\.DS_Store|session\.lock|\.mongil-mac-test|(?:Mongil|Previous)-Report\.txt|game-seen|\.mongil-[\w-]{6})\z/) {
+        } elsif ($item =~ /\A(?:\.DS_Store|session\.lock|\.mongil-launcher|\.mongil-mac-test|(?:Mongil|Previous)-Report\.txt|game-seen|\.mongil-[\w-]{6})\z/) {
             die $unknown unless owned_file($p);
         } else {
             die "Extra item in $base. Check the folder and move personal files out first.\nNothing has been moved.\n";
         }
     }
-    my $mark = "$base/.mongil-mac-test";
-    die $unknown unless small_file($mark, 128) eq $marker;
+    # Preserve access to installations already managed in the same fixed app folder.
+    if (present("$base/.mongil-launcher")) {
+        die $unknown if present("$base/.mongil-mac-test");
+        die $unknown unless small_file("$base/.mongil-launcher",128) eq $marker;
+    } else {
+        die $unknown unless small_file("$base/.mongil-mac-test",128) eq "Mongil Mac Test / Phase 1 / 1936ca18\n";
+    }
     return $lock;
 }
 

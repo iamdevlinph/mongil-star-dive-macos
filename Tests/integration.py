@@ -185,7 +185,6 @@ base.rename(Path.home()/'Trash')""")]:
             content=content.replace("'"+cmd+"'","'"+str(self.tools/Path(cmd).name)+"'")
         content=content.replace('qw(USER LOGNAME', 'qw(BUSY SLOW CANCEL FAIL_VC CHECK USER LOGNAME')
         content=content.replace('sleep 0.14','sleep 0.02').replace('sleep 0.5','sleep 0.05')
-        content=content.replace('8995b60b4fa1eb82e1581173fb558cee40c3d5f0cc7be97677387e8553b076fd',hashlib.sha256(b'legacy fixture').hexdigest())
         script.write_text(content)
         module=kit/'Resources/MongilStorage.pm'
         if module.exists():
@@ -219,7 +218,7 @@ base.rename(Path.home()/'Trash')""")]:
         self.assertIn('already registered',out)
         self.assertIn('installed Netmarble',out)
         self.assertEqual(self.cfg.read_text(),prev.replace('dx12','dx11'))
-        self.assertEqual(Path(str(self.cfg)+'.before-mongil-test').read_text(),prev)
+        self.assertEqual(Path(str(self.cfg)+'.before-mongil-launcher').read_text(),prev)
         self.assertIn('--disable-gpu',(self.p/'calls').read_text())
         self.assertEqual((self.p/'calls').read_text().count('Setup.exe'),1)
         self.assertEqual((self.h/'.wine/user.reg').read_text(),'unchanged')
@@ -296,44 +295,46 @@ base.rename(Path.home()/'Trash')""")]:
         self.assertFalse((self.f/'requests').exists())
         self.assertFalse(self.root.exists())
 
-    def old(self):
+    def test_clean_setup_ignores_other_profiles(self):
+        other=self.h/'Downloads/Another Game/Bottle'
+        other.mkdir(parents=True)
+        save=other/'settings.ini'
+        save.write_text('keep me')
+        self.assertEqual(json.loads(self.launch('--status'))['state'],'empty')
+        self.launch('--setup',other,rc=1)
+        self.assertFalse(self.root.exists())
         self.launch()
-        kit=self.h/'Downloads/Mongil-Mac-v0.1.2'
-        (kit/'Support').mkdir(parents=True)
-        (kit/'Support/Mongil.pl').write_text('legacy fixture')
-        src=kit/'Mongil Data'
-        self.root.rename(src)
-        (src/'WineHome/Documents').mkdir()
-        link=src/'Bottle/drive_c/users/dev user/Documents'
-        link.symlink_to(src/'WineHome/Documents')
-        return src
-
-    def test_import_then_relaunch(self):
-        src=self.old()
-        before=src.stat().st_ino
-        requests=(self.f/'requests').read_bytes()
-        self.launch('--import',src.parent,NO_NET='1')
-        self.assertFalse(src.exists())
-        self.assertEqual(before,self.root.stat().st_ino)
-        self.assertEqual((self.p/'drive_c/users/dev user/Documents').resolve(),self.root/'WineHome/Documents')
+        self.assertTrue((self.root/'.mongil-launcher').exists())
         self.assertEqual(json.loads(self.launch('--status'))['state'],'game')
-        self.launch('--import',src.parent,rc=1)
+        requests=(self.f/'requests').read_bytes()
         self.launch('--open',NO_NET='1')
         self.assertEqual(requests,(self.f/'requests').read_bytes())
         for task in ('wineboot','Setup.exe','VC_redist.x86.exe','VC_redist.x64.exe'):
             self.assertEqual((self.p/'calls').read_text().count(task),1,task)
+        self.launch('--trash-data')
+        self.assertEqual(save.read_text(),'keep me')
 
-    def test_stale_or_busy_import(self):
-        src=self.old()
-        with (src/'session.lock').open() as f:
+    def test_existing_managed_root_stays_accessible(self):
+        self.launch()
+        marker=self.root/'.mongil-launcher'
+        marker.unlink()
+        (self.root/'.mongil-mac-test').write_text('Mongil Mac Test / Phase 1 / 1936ca18\n')
+        self.assertEqual(json.loads(self.launch('--status'))['state'],'game')
+        with (self.root/'session.lock').open() as f:
             fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
-            self.assertIn('Quit Netmarble',self.launch('--import',src,rc=1))
-        with (src/'Bottle/system.reg').open():
-            self.assertIn('Quit Netmarble',self.launch('--import',src,rc=1))
-        (src.parent/'Support/Mongil.pl').write_text('changed')
-        self.launch('--import',src,rc=1)
-        self.assertTrue(src.exists())
+            self.assertIn('Quit Netmarble',self.launch('--trash-data',rc=1))
+        self.assertTrue(self.cfg.exists())
+        self.launch('--trash-data')
         self.assertFalse(self.root.exists())
+
+    def test_reset_after_removal(self):
+        self.launch()
+        self.launch('--trash-data')
+        self.assertEqual(json.loads(self.launch('--status'))['state'],'empty')
+        self.launch()
+        self.assertEqual(json.loads(self.launch('--status'))['state'],'game')
+        self.assertEqual((self.p/'calls').read_text().count('wineboot'),1)
+        self.assertTrue((self.h/'Trash'/self.cfg.relative_to(self.root)).exists())
 
     def test_unsafe_roots(self):
         self.root.symlink_to(self.f)
@@ -345,7 +346,7 @@ base.rename(Path.home()/'Trash')""")]:
         (self.root/'notes').touch()
         self.launch('--trash-data',rc=1)
         (self.root/'notes').unlink()
-        (self.root/'.mongil-mac-test').write_text('bad')
+        (self.root/'.mongil-launcher').write_text('bad')
         self.launch('--trash-data',rc=1)
         self.assertTrue(self.cfg.exists())
 

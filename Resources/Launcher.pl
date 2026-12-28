@@ -16,11 +16,10 @@ use Encode qw(decode encode FB_CROAK);
 
 my $storage = dirname(abs_path(__FILE__)).'/MongilStorage.pm';
 require $storage;
-MongilStorage->import(qw(present owned_dir owned_file identity children small_file lock_test check_idle));
-my $version = '0.2.0';
+MongilStorage->import(qw(present owned_dir owned_file identity small_file lock_test check_idle));
+my $version = '0.2.1';
 my $action;
 my $archive;
-my $legacy_hash = '8995b60b4fa1eb82e1581173fb558cee40c3d5f0cc7be97677387e8553b076fd';
 my $probe_hash = '02c3e40c6a94189b2639f66cc5cefc12f3c9974bea55f32c10cb8a6e44509ffd';
 my $publisher = 'https://apis.netmarble.com/cpplauncher/view/launcher/download';
 my $official = 'https://stardive.netmarble.com/en/pcplay';
@@ -216,7 +215,7 @@ sub disk_free {
     my ($kb) = $df =~ /^\S+\s+\d+\s+\d+\s+(\d+)\s+\d+%/m;
     return defined($kb) ? int($kb*1024/1_000_000_000) : undef;
 }
-# Every operation except an explicitly selected import is confined to one fixed root.
+# Manage a single installation under this account’s Application Support directory.
 sub locate {
     fail('Use an Apple silicon Mac.') unless $^O eq 'darwin';
     fail('Run as your normal Mac user.') if $> == 0;
@@ -233,17 +232,14 @@ sub locate {
 }
 
 sub acquire {
-    my ($where) = @_;
-    fail('Unrecognized installation. Check the folder and its permissions.')
-        unless owned_dir($where) && small_file("$where/.mongil-mac-test",128) eq MongilStorage::marker_text();
-    $lock = lock_test($where);
-    fail('Unexpected link in the Wine installation.') if -l "$where/Bottle/drive_c";
+    $lock = lock_test($base);
+    fail('Unexpected link in the Wine installation.') if -l $drive;
 }
 
 sub read_state {
     my %result = (state=>'empty', engine=>0, report=>0, free=>disk_free());
     if (present($base)) {
-        acquire($base);
+        acquire();
         $result{state} = find_launcher() ? (game_dirs() ? 'game' : 'launcher') : 'partial';
         $result{engine} = complete_engine($engine) ? 1 : 0;
         $result{report} = owned_file("$base/Mongil-Report.txt") ? 1 : 0;
@@ -251,49 +247,8 @@ sub read_state {
     print encode_json(\%result), "\n";
 }
 
-sub transfer {
-    my ($chosen) = @_;
-    fail('A managed installation already exists. Nothing was replaced.') if present($base);
-    fail('Select your original v0.1.2 folder or its Mongil Data folder.')
-        unless defined $chosen && $chosen =~ m{^/} && owned_dir($chosen);
-    my $kit = basename($chosen) eq 'Mongil Data' ? dirname($chosen) : $chosen;
-    $kit = abs_path($kit) // '';
-    fail('Choose the extracted v0.1.2 kit outside Trash.')
-        if !$kit || !owned_dir($kit) || $kit =~ m{/(?:\.Trash|\.Trashes)(?:/|\z)};
-    my $proof = "$kit/Support/Mongil.pl";
-    fail('This is not the original v0.1.2 kit. Select the folder containing Support and Mongil Data.')
-        unless owned_dir("$kit/Support") && owned_file($proof) && -s $proof < 1_000_000 && digest($proof) eq $legacy_hash;
-    my $src = "$kit/Mongil Data";
-    acquire($src);
-    fail('The selected installation has no complete Wine engine or Windows profile.')
-        unless complete_engine("$src/Engine-1936ca18") && owned_file("$src/Bottle/system.reg");
-    fail('The installation is on another volume. Move the whole kit to your home disk first.')
-        unless (stat $src)[0] == (stat dirname($base))[0];
-    my $id = identity($src);
-    check_idle($src);
-    lock_test($src,$lock);
-    fail('A folder changed during import. Try again.') if present($base) || identity($src) ne $id;
-    rename($src,$base) or fail('Move failed. Check that the folder is writable and on this volume.');
-    # If the home-link repair fails, restore the original location. Rewritten
-    # relative links work at either path. The game and registry are never copied.
-    my $ok = eval {
-        lock_test($base,$lock);
-        $temp = tempdir('work-XXXXXXXX', DIR=>$base, CLEANUP=>1);
-        update_moved_links($src);
-        1;
-    };
-    if (!$ok) {
-        my $why = $@;
-        rmdir $temp if $temp;
-        fail('Data moved but link repair failed. Inspect Mongil Launcher in Application Support.')
-            unless !present($src) && identity($base) eq $id && rename($base,$src);
-        die $why;
-    }
-    info('Imported your existing Wine profile and game files. No installers were started.');
-}
-
 sub trash_data {
-    acquire($base);
+    acquire();
     my $id = identity($base);
     check_idle($base);
     lock_test($base,$lock);
@@ -302,25 +257,6 @@ sub trash_data {
     my $rc = system("$system/trash",'-s',$base);
     fail('Check Trash and Application Support. Could not confirm removal.') if $rc || present($base);
     info('Game data moved to Trash.');
-}
-
-sub update_moved_links {
-    my ($old) = @_;
-    return unless owned_dir($drive) && owned_dir("$drive/users");
-    my $previous = "$old/WineHome";
-    for my $user (users()) {
-        next unless owned_dir($user);
-        for my $name (qw(Desktop Documents Downloads Music Pictures Videos)) {
-            my $link = "$user/$name";
-            next unless -l $link && (readlink($link) // '') eq "$previous/$name";
-            next unless owned_dir("$base/WineHome/$name");
-            my $stage = "$temp/new-link";
-            symlink("../../../../WineHome/$name", $stage) or fail('Cannot prepare the moved Wine home folder link.');
-            fail('A Wine folder link changed during migration. Please try again.')
-                unless (readlink($link) // '') eq "$previous/$name";
-            rename($stage,$link) or fail('Unable to update the moved Wine home folder link.');
-        }
-    }
 }
 
 sub prepare {
@@ -332,18 +268,18 @@ sub prepare {
         fail('Wrong or damaged runtime. Select the 1936ca18 archive.') unless digest($archive) eq $assets{wine}[3];
     }
     if (present($base)) {
-        acquire($base);
+        acquire();
         check_idle($base);
     } else {
-        fail('No installation found. Import v0.1.2 or choose a new install.')
+        fail('No installation found. Choose Start Setup to install Mongil.')
             unless $action eq '--setup' && $archive;
         mkdir($base,0700) or fail('Could not create the private data folder.');
         sysopen($lock, "$base/session.lock", O_CREAT|O_EXCL|O_WRONLY|O_NOFOLLOW,0600)
             or fail('Cannot create the session lock.');
         flock($lock, LOCK_EX|LOCK_NB) or fail('Another launcher is running.');
-        atomic("$base/.mongil-mac-test",MongilStorage::marker_text());
+        atomic("$base/.mongil-launcher",MongilStorage::marker_text());
     }
-    fail('Open Setup to select the Wine archive first.') unless -d $engine || $archive;
+    fail('Select the Wine archive to finish setup.') unless -d $engine || $archive;
     fail('Netmarble is missing. Choose Finish setup.') if ($action eq '--open' || $basic_ui) && !find_launcher();
     set_roots();
     safe_dir($base,"$base/Temp");
@@ -618,7 +554,7 @@ sub configure_dir {
     my $original = -f $f ? readfile($f) : '';
     my $next = dx11_ini($original);
     return 0 if $next eq $original;
-    if (length($original) && !-e "$f.before-mongil-test") { atomic("$f.before-mongil-test",$original) }
+    if (length($original) && !-e "$f.before-mongil-launcher") { atomic("$f.before-mongil-launcher",$original) }
     atomic($f,$next);
     return 1;
 }
@@ -706,7 +642,7 @@ sub read_prior_setup {
     # last download, not publisher trust. Never follow a report symlink.
     for my $name (qw(Mongil Previous)) {
         my $log = small_file("$base/$name-Report.txt", 1048576);
-        next unless $log =~ /\AMongil (?:Mac Test  0\.1\.[012]|Launcher  0\.2\.\d+)\r?\n/;
+        next unless $log =~ /\AMongil Launcher  \d+\.\d+\.\d+\r?\n/;
         my @hashes = $log =~ /^\d{2,}:\d{2}  Publisher installer SHA-256 ([a-f0-9]{64})\r?$/mg;
         $last_setup_hash ||= $hashes[-1] if @hashes;
     }
@@ -834,8 +770,8 @@ sub run {
     $|=1;
     $plain = 1;
     $action = shift(@ARGV) // '';
-    return 2 unless $action =~ /\A--(?:status|setup|open|check-only|retry-setup|basic-ui|import|trash-data)\z/;
-    return 2 if $action eq '--import' ? @ARGV != 1 : @ARGV > ($action eq '--setup' ? 1 : 0);
+    return 2 unless $action =~ /\A--(?:status|setup|open|check-only|retry-setup|basic-ui|trash-data)\z/;
+    return 2 if @ARGV > ($action eq '--setup' ? 1 : 0);
     $check_only = $action eq '--check-only';
     $basic_ui = $action eq '--basic-ui';
     $retry_setup = $action eq '--retry-setup';
@@ -845,7 +781,6 @@ sub run {
     my $ok = eval {
         locate();
         if ($action eq '--status') { read_state() }
-        elsif ($action eq '--import') { transfer($ARGV[0]) }
         elsif ($action eq '--trash-data') { trash_data() }
         else {
             prepare();
@@ -862,7 +797,7 @@ sub run {
         my $err = $@ || 'Unexpected error';
         stop_task($child) if $child;
         my $reason = $err =~ /^STOP  ([^\r\n]+)/ ? $1 : 'Check the data folder, permissions and free space.';
-        $reason = 'Quit Netmarble from its tray, close the game and any old test window, then retry.' if $err =~ /^Quit MONGIL/;
+        $reason = 'Quit Netmarble from its tray, close the game and try again.' if $err =~ /^Quit MONGIL/;
         $reason = 'Unexpected item at the top of the data folder. Move personal files out first.' if $err =~ /^Extra item/;
         $reason = 'Could not confirm that Wine is closed. Quit it and try again.' if $err =~ /^Could not check/;
         eval { record("STOP $phase / $reason") } if $report;

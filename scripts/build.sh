@@ -26,7 +26,7 @@ cat > "$c/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
-<key>NSDownloadsFolderUsageDescription</key><string>Import your selected v0.1.2 installation or read a selected runtime archive.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Read the Wine and DXMT archive you select for setup.</string>
 </dict></plist>
 PLIST
 plutil -lint "$c/Info.plist"
