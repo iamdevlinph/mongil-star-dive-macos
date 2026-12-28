@@ -17,7 +17,7 @@ use Encode qw(decode encode FB_CROAK);
 my $storage = dirname(abs_path(__FILE__)).'/MongilStorage.pm';
 require $storage;
 MongilStorage->import(qw(present owned_dir owned_file identity small_file lock_test check_idle));
-my $version = '0.3.0';
+my $version = '0.3.1';
 my $action;
 my $probe_hash = '02c3e40c6a94189b2639f66cc5cefc12f3c9974bea55f32c10cb8a6e44509ffd';
 my $publisher = 'https://apis.netmarble.com/cpplauncher/view/launcher/download';
